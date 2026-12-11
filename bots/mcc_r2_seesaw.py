@@ -32,11 +32,14 @@ K = {
     # flop / turn
     "VALUE": 0.57, "VALUE_BIG": 0.63, "BET_FRAC": 0.6, "BIG_FRAC": 0.9,
     "STAB_FREQ": 0.5, "STAB_FRAC": 0.4,   # bet when checked to (they over-fold: their junk still has value)
+    "STAB_MIN_FOLD": 0.0,      # off (sim: gate 0.35 cost 20-45 vs proxies, 42 vs old self). Only stab while they fold to our bets at least this often (FullHouse: no bluffs into callers)
     "CALL_MARGIN": 0.03, "RAISE_VALUE": 0.66,
     # river
     "R_VALUE": 0.62, "R_VALUE_BIG": 0.80, "R_CALL_MARGIN": 0.04,
     "R_BET_NARROW": 2.0,       # facing a river bet in a matched call: weight their hands by strength**this
-    "AGGR_W": 1.0,             # each street they bet or raised: weight their hands by river pct**this
+    "AGGR_W": 1.0,             # each street they bet or raised: weight their hands by river pct**this ...
+    "JUNK_PRIOR": 0.25, "JUNK_W": 4.0,  # ... mixed with (1-pct)**this: share of their bets made with junk
+                               # (junk wins "both low", so smart bettors are polarized), learned at showdowns
     "MISMATCH_SHOVE": True,
     # opponent's high/low habit: P(high | weak hand), P(high | strong hand), learned at showdowns
     "A_PRIOR": 0.15, "B_PRIOR": 0.85, "HL_W": 3.0,
@@ -209,13 +212,13 @@ def river_info(my, board):
     return {"ms": ms, "mp": _pct(srt, ms, n), "opp": opp, "srt": srt, "n": n}
 
 
-def river_ev(ri, a, b, aggr=0.0, side=None, bet_narrow=0.0):
+def river_ev(ri, a, b, aggr=0.0, side=None, bet_narrow=0.0, junk=0.0):
     """side None: (EV of saying high, EV of saying low), in units of half the pot.
     side 'high'/'low' (both said it): our chance to win, against the hands that would have said it."""
     ms = ri["ms"]
     evh = evl = num = den = 0.0
     for s, p in ri["opp"]:
-        w = p ** aggr if aggr else 1.0
+        w = ((1 - junk) * p ** aggr + junk * (1 - p) ** aggr) if aggr else 1.0
         r = 1.0 if ms > s else (0.0 if ms < s else 0.5)   # we win a high showdown
         ph = b if p > 0.5 else a                            # they say high
         if side is None:
@@ -267,6 +270,7 @@ class Bot:
         self.bets_n = self.folds_n = 0
         self.fold_by = {}       # street of our last bet -> [their folds, our bets]
         self.hl = [0, 0, 0, 0]  # weak showdowns, weak ones called high, strong showdowns, strong called high
+        self.bet_sd = [0, 0]    # showdowns after they bet the flop/turn: [all, with a bottom-half hand]
         self.L = {"n": 0, "net": 0, "sd": 0, "nosd": 0, "riv": 0, "mis": 0, "mis_d": 0, "hh": 0, "hh_d": 0,
                   "ll": 0, "ll_d": 0, "max_ms": 0.0, "min_clock": None}
         self._new_hand(None)
@@ -304,6 +308,9 @@ class Bot:
                 i = 2 if p > 0.5 else 0
                 self.hl[i] += 1
                 self.hl[i + 1] += side == "high"
+                if self._aggr() > 0:
+                    self.bet_sd[0] += 1
+                    self.bet_sd[1] += p < 0.5
             self._log_hand(r, d)
         except Exception as e:
             self._log("end", e)
@@ -317,6 +324,9 @@ class Bot:
         """Weight exponent for their river hand: streets (flop, turn) on which they bet or raised."""
         st = {h[0] for h in self.hist if len(h) >= 3 and h[1] == "opp" and h[2] == "raise" and h[0] in ("flop", "turn")}
         return K["AGGR_W"] * len(st)
+
+    def _junk(self):
+        return (self.bet_sd[1] + K["JUNK_PRIOR"] * K["JUNK_W"]) / (self.bet_sd[0] + K["JUNK_W"])
 
     def _river(self, hole, board):
         if self.ri is None:
@@ -332,7 +342,7 @@ class Bot:
                 self._new_hand(state.get("hand"))
             ri = self._river([parse_card(c) for c in state["hole"]], [parse_card(c) for c in state["board"]])
             a, b = self._ab()
-            evh, evl = river_ev(ri, a, b, self._aggr())
+            evh, evl = river_ev(ri, a, b, self._aggr(), junk=self._junk())
             side = "high" if evh >= evl else "low"
         except Exception as e:
             self._log("seesaw", e)
@@ -415,7 +425,8 @@ class Bot:
                 return "raise", K["BIG_FRAC"] * pot
             if se >= K["VALUE"]:
                 return "raise", K["BET_FRAC"] * pot
-            if self.rng.random() < K["STAB_FREQ"] * (1.5 if self._folder() else 1.0):
+            fold = (self.folds_n + K["FOLD_PRIOR"] * K["PRIOR_W"]) / (self.bets_n + K["PRIOR_W"])
+            if fold >= K["STAB_MIN_FOLD"] and self.rng.random() < K["STAB_FREQ"] * (1.5 if self._folder() else 1.0):
                 return "raise", K["STAB_FRAC"] * pot
             return "check", 0
         price = to_call / float(pot + to_call)
@@ -432,7 +443,7 @@ class Bot:
             return ("call", 0) if to_call else ("check", 0)
         a, b = self._ab()
         e = river_ev(self._river(hole, board), a, b, self._aggr(), side=mine,
-                     bet_narrow=K["R_BET_NARROW"] if to_call else 0.0)
+                     bet_narrow=K["R_BET_NARROW"] if to_call else 0.0, junk=self._junk())
         if to_call == 0:
             if e >= K["R_VALUE_BIG"]:
                 return "raise", pot
@@ -513,8 +524,8 @@ class Bot:
         if K["LOG"] >= 1 and L["n"] % 50 == 0:
             a, b = self._ab()
             print("SUM n=%d net=%+d (%.0f bb/100) sd=%+d nosd=%+d river=%d mismatch=%d/%+d high=%d/%+d low=%d/%+d "
-                  "opp_high(weak)=%.2f opp_high(strong)=%.2f bets=%d folds=%d fold_by_street=%s err=%d maxms=%.1f minclock=%s" % (
+                  "opp_high(weak)=%.2f opp_high(strong)=%.2f junk_bets=%d/%d bets=%d folds=%d fold_by_street=%s err=%d maxms=%.1f minclock=%s" % (
                       L["n"], L["net"], L["net"] / 2.0 / L["n"] * 100, L["sd"], L["nosd"], L["riv"], L["mis"],
-                      L["mis_d"], L["hh"], L["hh_d"], L["ll"], L["ll_d"], a, b, self.bets_n, self.folds_n,
+                      L["mis_d"], L["hh"], L["hh_d"], L["ll"], L["ll_d"], a, b, self.bet_sd[1], self.bet_sd[0], self.bets_n, self.folds_n,
                       " ".join("%s=%d/%d" % (k[:2], v[0], v[1]) for k, v in self.fold_by.items()),
                       self.errors, L["max_ms"], L["min_clock"]))
