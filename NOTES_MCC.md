@@ -1,0 +1,170 @@
+# NOTES_MCC: Monte Carlo Cup (ETH Quant Finance Club), our event
+
+**Read this first.** It is the live context for our event and **overrides the general docs** wherever they differ. The general docs assume 6-8-player tournaments; MCC is **heads-up**.
+
+Legend: **(seen)** = on the platform or in the starter code. **(verify)** = inferred; check it.
+
+---
+
+## 1. Platform and format
+
+| Item | What we know |
+|---|---|
+| Site | `mcc.quant-finance-club.ch`, with tabs **Workspace** (in-browser editor), **Dashboard**, **Hands** (replayer), plus a **Chat** button (seen) |
+| Team | **ETHedgehogs**: Chris (Chrispathway), Leif, Benjamin, Johanne Aschoff. Each member has their own draft tab in the editor (Mine / Leif / Benjamin / Johanne Aschoff) (seen) |
+| Rounds | **3 rounds.** Each unlocks when the organisers start it, and **its rules appear only then, for every team at once.** Rounds 2-3 are locked until then (seen). Expect a new tweak or variant each round |
+| Round 1 | Starts when the organisers start it; **ends 60 min after the start; weight 0.2** (seen). Rounds 2-3 probably weigh more (e.g. 0.3/0.5; verify) |
+| Live bot | "Live v0" = our active submission (currently the starter bot, "Submissions 1") (seen). Whether a new submission affects the **current** round's remaining matches is unknown (verify). If it does, **submit improvements early** |
+| Match format | **Heads-up**: the replayer shows "Opponent" vs "ETHedgehogs", 2 hole cards each, 5 board cards (seen). Blinds **1/2** (the starter says the blind is "at most 2 chips" and calls a raise to 6 "3 big blinds") (seen) |
+| Results | The Hands tab lists matches by opponent: "Laps, settlements and your tests appear here as they finish". Each hand shows **HAND / POT / CHIPS**, a step-through replayer, **Actions** and **Bot log** (seen). "Lap" probably means a pass of matches against the other teams (verify) |
+| Testing | Workspace → **Test**: run "My draft" vs `house_fold` (always folds), `house_call` (always calls), `house_random` (random legal actions), `house_tag` (tight-aggressive, "strongest") or **"Our live version (v0)"** (seen). Use the live version as the paired baseline |
+| Unknown | Stack size; hands per match; scoring (net chips?); time limit per decision; allowed imports; whether `Bot` persists across hands; whether hole cards are shown at showdown; full `state` fields (verify all at round 1 start) |
+
+## 2. The API (from the starter bot) (seen)
+
+- **Entry point:** `class Bot:` with `def act(self, state: dict) -> dict`, called on every one of our turns.
+- **Actions:** `{"action": "fold"}`, `{"action": "check"}`, `{"action": "call"}`, `{"action": "raise", "amount": X}`, where **X = raise-TO total on this street**. **Only actions in `state["legal"]` are allowed.**
+- **State fields the starter uses:**
+  - `hole` (e.g. `["As", "Kd"]`) and `board` (`[]`, then 3/4/5 cards);
+  - `pot`;
+  - `opp_street_bet` (the opponent's chips in on this street);
+  - `to_call` (0 = we may check);
+  - `legal`;
+  - `min_raise` / `max_raise` (raise-to bounds; present only when raising is legal; `max_raise` = all our chips).
+
+  The docstring says these are "the fields this bot uses", so **there are more** (verify by logging them).
+- **Helper package `mcc`:**
+  - `mcc.preflop_strength(hole)`: win chance vs a **random** hand (table lookup, instant);
+  - `mcc.equity(hole, board, sims=N)`: the same postflop, by simulation (Monte Carlo);
+  - `mcc.pot_odds(to_call, pot)`: "the share of the final pot a call costs you", presumably `to_call / (pot + to_call)` (verify whether `pot` includes this street's bets).
+
+  **These helpers may be updated for each round's variant.** If the organisers keep them correct under new rules, building on them makes our bot variant-proof for free. Re-check them every round.
+
+### First test to run (2 minutes): discover everything
+In a draft, log `sorted(state.keys())` and the full `state` on the first few calls (`print` shows up in the **Bot log** tab), then run a test vs `house_call`. Answer:
+1. Every field (history? stacks? button/position? street? hand id? opponent id? time left?).
+2. Does `pot` include this street's bets? (Compare `pot`, `to_call` and `opp_street_bet` preflop: blinds 1+2 should give pot = 3 if it does.)
+3. Who acts first preflop (the SB/button in heads-up) and postflop.
+4. Starting stacks; hands per match; do stacks carry over between hands or reset?
+5. Is the `Bot` instance reused across hands (does `self` keep values)?
+6. How long `mcc.equity(..., sims=N)` takes, and the time limit (Info tab or rules).
+
+Record the answers here.
+
+## 3. Know the field: the starter bot (everyone starts from it)
+
+Its logic (seen):
+1. Strength = `preflop_strength` preflop, `equity(sims=100)` postflop. **Both are vs a random hand, never vs the opponent's actual range.**
+2. **Raise** only if "raise" is legal **and `opp_street_bet <= 2`** (nobody has really bet) **and** strength > **0.60** preflop or > **0.70** postflop. Size: **to 6** preflop, **half pot** postflop.
+3. Otherwise: check if free; **call if strength > pot_odds + 0.10**; else fold.
+
+**What that means in play (raw starter):**
+
+| Spot | Starter behaviour | Our exploit |
+|---|---|---|
+| SB first in | Raises to 6 with the top ~20% (strength > 0.60); **limps almost everything else** (calling 1 costs 0.25 pot odds, so it limps if strength > 0.35); folds only the very worst | Its limps are weak and capped: **raise its limps** for value with a wide range |
+| BB vs our raise | **Never 3-bets** (`opp_street_bet` > 2 blocks raising). Calls a raise to 6 if strength > ~0.43: **calls ~85% of hands** | Steals don't work; **value-raise bigger** with strong hands; play solid hands for value |
+| Facing a re-raise | Never 4-bets; calls if strength > price + 0.10 (wide) | **3-bet for value, not as a bluff** (it calls) |
+| Postflop when it bets | Bets **only with equity > 0.70 vs random** (strong) | **Its bets are honest:** fold medium hands; continue with real strength |
+| Postflop when it checks | Capped at < 0.70 | **Value-bet thinner** (our equity ≥ ~0.60) |
+| Facing our bet | **Never raises** a real bet; calls if equity vs random > price + 0.10. Half pot → calls > 0.35; pot → > 0.43; 2× pot → > 0.50; all-in for a big stack → > ~0.6 | **Value-bet BIG and overbet** our strong hands: it calls with much worse. **No raise risk** when we bluff or probe it |
+| River vs our bluff | Folds roughly when its showdown strength < price + 0.10 | **River bluffs when it checks** are profitable vs the raw starter: pot-size bluff break-even 50%, its fold ≈ 0.43/0.70 ≈ 60% |
+| Noise | 100 Monte Carlo sims ⇒ ±0.05 on every decision | Thresholds are fuzzy; don't build on exact borderlines |
+
+**Expect most teams to "change the numbers"** (tighter or looser thresholds, bigger sizes) and some to add bluffs, position, or 3-bets. The structural leaks usually survive:
+- equity vs random instead of vs a range, so they **call too much**;
+- **bets = strength**;
+- **no raising when facing bets**;
+- **no bluffs**.
+
+Our edge: **value-bet bigger and thinner, respect their bets, bluff only where they fold, and adapt per opponent.**
+
+**House bots:**
+
+| Bot | Counter |
+|---|---|
+| `house_fold` | Raise or bet every hand; any bet wins |
+| `house_call` | Never bluff; value-bet anything ahead of a random hand (equity > ~0.55) and size up with strength; check the rest |
+| `house_random` | Its bets mean nothing: call down wider and value-bet relentlessly |
+| `house_tag` (strongest) | Respect its raises; it's the best proxy for a good team |
+
+## 4. Heads-up strategy (overrides the multiway numbers in STRATEGY.md)
+
+**Heads-up basics:**
+- The **SB is the button**: it acts **first preflop, last postflop** (in position).
+- Ranges are wide, so equity vs a random hand is a much better strength proxy heads-up than in 6-max, which is why the starter isn't terrible.
+- Position matters: be more aggressive in position (SB postflop).
+
+### v1 spec (start here, everything behind constants)
+
+`s` = `preflop_strength(hole)`; `e` = `equity(hole, board, sims=N)`. Use N as high as the time limit allows (200-500); fewer sims are noisier.
+
+**Preflop**
+
+| Spot | Rule |
+|---|---|
+| SB first in (to_call = 1) | s ≥ 0.62: **raise to 7** (3.5 bb). 0.50 ≤ s < 0.62: **raise to 5**. 0.40 ≤ s < 0.50: **call (limp)**. s < 0.40: fold |
+| BB vs limp (to_call = 0) | s ≥ 0.57: **raise to 8**. Else check |
+| Facing a raise to R | s ≥ 0.70 (premiums): **re-raise to 3×R**, or jam if that's ≥ ~35% of our stack. Else **call if s ≥ price + m**, with m = 0.08 (R ≤ 6), 0.13 (R ≤ 12), 0.20 (bigger). Else fold |
+| Facing a 3-bet or 4-bet | Continue with s ≥ 0.66 (call), jam s ≥ 0.72. Fold the rest |
+
+**Postflop, not facing a bet**
+
+| Our equity | Action |
+|---|---|
+| e ≥ 0.80 | Bet **0.75 pot** (flop/turn), **1.0-1.5 pot on the river**, because callers call wide |
+| 0.62 ≤ e < 0.80 | Bet **0.5-0.66 pot** (value) |
+| Preflop raiser on the flop, e < 0.62 | **C-bet 1/3 pot ~50%** of the time **in position**. Stop vs opponents who rarely fold |
+| River, in position, checked to, e < 0.30 | **Bluff 2/3-1 pot ~35%** of the time, **only if the opponent's measured fold-to-bet ≥ 40%** |
+| Otherwise | Check |
+
+**Postflop, facing a bet** (price = to_call / (pot + to_call))
+- **Required equity** = price + m, where m grows with bet size relative to the pot before the bet:
+  - ≤ 0.4 pot: 0.05 (small bets are bluff-heavy, so call wider);
+  - ≤ 0.75 pot: 0.10;
+  - ≤ 1.2 pot: 0.15;
+  - overbet: 0.22.
+  - Add +0.05 vs a **raise** of our bet (a starter-family bot never raises, so a raise = a strong or different bot).
+- **Raise for value** when e ≥ 0.85: raise to 3× their bet, or jam if that's > 40% of our stack.
+- **Call** if e ≥ required; else fold.
+- **Stack-off guard:** with one pair (e < ~0.75), don't call off > 40% of our stack vs a raise or an overbet, unless this opponent is measured as hyper-aggressive.
+
+### Per-opponent adaptation (cheap, big edge)
+If the `Bot` instance persists through a match, keep per-match counters on `self`. Infer what we can't see:
+- **After we bet on the flop or turn, if our next `act` is already a new hand, they folded.** If it's the same hand, they called or raised.
+- New hand = hole cards changed, or the board was reset.
+
+**Track:**
+- their fold-to-our-bet rate;
+- their bet rate when checked to;
+- their raise rate;
+- their preflop limp/raise rates as SB.
+
+Shrink each toward the starter-like prior with ~6 pseudo-observations.
+
+**Switches** (after ≥ 8 observations):
+- **Station** (fold-to-bet < 20%): no bluffs; value threshold down to e ≥ 0.55; size up.
+- **Folder** (fold-to-bet > 65%): bet or raise much more (c-bet 100%, steal with any two).
+- **Maniac / random** (bets > 60% when checked to): call down wider (m −0.05); check-raise strong hands; don't bluff.
+- **Starter-like** (bets only strong, never raises our bets): fold medium hands to its bets; value-bet thin and big.
+
+## 5. Process for each round (60 minutes)
+1. **At round start:** read the round's rules in the Info tab (the tweak!). Classify it with `docs/variant-playbook.md`. Check whether the `mcc` helpers still reflect it (log a few `preflop_strength`/`equity` values).
+2. **≤ 10 min:** a safe, legal bot for this round's rules is live. Every action is checked against `state["legal"]`, and raise amounts are ints clamped to [min_raise, max_raise]. Everything is wrapped in try/except, falling back to check, else fold. No crash ever.
+3. **Test every candidate vs `house_tag`, `house_call`, `house_random` and our live version.** Run several tests; one match is noise. Read the Bot log for exceptions.
+4. **When real matches appear (Hands → per opponent):** check their behaviour (do they bluff? fold to bets? raise?). Make **one** change at a time, behind a constant. Submit only if it beats the live version in tests and doesn't break the behaviour bands.
+5. **Round 1 is only 0.2 weight.** Use it to learn the field. Save the code and lessons for rounds 2-3, which likely weigh more and change the rules.
+
+**Roles (from Leif's split):**
+- **A** owns the platform layer and **submissions**: the only person who clicks submit.
+- **B** owns the engine for each round's tweak.
+- **C** owns the strategy constants.
+- **D** analyses Hands, profiles opponents and runs sparring tests.
+
+## 6. Open questions to ask the organisers (Chat)
+- Scoring: net chips per match? Summed over laps? How does the round weight apply?
+- Does a submission made during a round play in that round's remaining laps?
+- Time limit per action, and what happens on a timeout or exception?
+- Stack depth; hands per match; are stacks reset each hand?
+- Allowed imports beyond `mcc` (numpy? eval7?).
+- Are showdown cards visible to bots, or only in the replayer?

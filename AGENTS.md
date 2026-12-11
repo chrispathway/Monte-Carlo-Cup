@@ -1,6 +1,6 @@
 # AGENTS.md: operating manual for building our poker bot
 
-**Mission:** win an algorithmic poker tournament (working name: Monte Carlo Cup) whose exact setup is unknown until the event. Expect a **poker variant, probably not plain hold'em**, possibly a **short build window** (No Limit 2026 gave 60 minutes), **tight time limits**, a **field of AI-written bots**, and **multiple scored rounds** with resubmission between them.
+**Mission:** win the **Monte Carlo Cup (MCC)** at the ETH Quant Finance Club: **heads-up** bot poker, 3 rounds whose rules unlock one at a time, with every team starting from the same starter bot. **The live event context is in `NOTES_MCC.md`: read it first.** The general docs were written before we knew the format and assume 6-8-player tournaments; where they differ, `NOTES_MCC.md` wins.
 
 This repo holds **knowledge, not code**. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
 
@@ -22,13 +22,14 @@ This repo holds **knowledge, not code**. The bot gets written on the day from th
   - **D, analysis and sparring:** local simulator, proxy opponents (including quickly written LLM bots), between-round hand-history analysis with the top leaks in numbers.
 
 ## Read in this order
-1. `AGENTS.md` (this file): process, rules, timeline.
-2. `STRATEGY.md`: what the bot does, with every constant.
-3. `docs/variant-playbook.md`: adapting to the announced variant (do the four-axis triage first).
-4. `docs/build-and-test.md`: architecture, platform-layer traps, speed, tests, evaluation, between-round analysis.
-5. `docs/no-limit-2026.md`: the closest precedent (format, API shape, field data, lessons).
-6. `docs/fullhouse-2026-analysis.md`: the friend's 2026 FullHouse post-mortem (what wins in a bot field, with numbers).
-7. `docs/algorithmic-poker-primer.md`: background, if needed.
+1. `NOTES_MCC.md`: **our event.** Platform, API, how to exploit the starter bot, the heads-up v1 spec, the per-round process.
+2. `AGENTS.md` (this file): process, rules, timeline.
+3. `STRATEGY.md`: general strategy principles and constants (multiway; heads-up overrides are in `NOTES_MCC.md`).
+4. `docs/variant-playbook.md`: adapting to each round's tweak (do the four-axis triage first).
+5. `docs/build-and-test.md`: architecture, platform-layer traps, speed, tests, evaluation, between-round analysis.
+6. `docs/no-limit-2026.md`: the closest precedent (format, API shape, field data, lessons).
+7. `docs/fullhouse-2026-analysis.md`: the friend's 2026 FullHouse post-mortem (what wins in a bot field, with numbers).
+8. `docs/algorithmic-poker-primer.md`: background, if needed.
 
 **The official kit and rules override everything here.** Where they disagree with these docs, the kit wins. Say so out loud and adapt.
 

@@ -6,6 +6,7 @@ Context and strategy for an algorithmic poker-bot tournament whose exact setup (
 
 | File | What it is |
 |---|---|
+| [`NOTES_MCC.md`](NOTES_MCC.md) | **Our event (read first):** MCC platform and API, how to exploit the starter bot, heads-up v1 spec, round process |
 | [`AGENTS.md`](AGENTS.md) | Questions to answer from the rules, the minute-by-minute build plan, safety rules, paste-ready prompts |
 | [`STRATEGY.md`](STRATEGY.md) | What the bot does: principles ranked by evidence, preflop/postflop/ICM spec, field priors, default constants |
 | [`docs/variant-playbook.md`](docs/variant-playbook.md) | How to adapt to an unknown variant (four-axis triage, per-variant notes, past variants) |
