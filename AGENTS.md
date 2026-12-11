@@ -9,6 +9,18 @@ This repo holds **knowledge, not code**. The bot gets written on the day from th
 - **Agents:** before committing, check whose GitHub account you're on (`gh api user --jq .login`). Unless it's chrispathway, never commit on `main`: create a branch first. Never merge pull requests and never force-push.
 - GitHub can't enforce this on our plan, so it's on each of us.
 
+## Our event: what we know so far (ETH Quant Finance Club hackathon, 2026-12-11)
+- **3 rounds, each with its own challenge or tweak.** Expect the rules or variant to change between rounds, not one variant all night. Consequences:
+  - Keep **everything variant-specific in the engine module** (`docs/build-and-test.md` §1) and make `build_tables` take the deck and evaluator as inputs, so a new tweak means rewriting one module and re-running it.
+  - The strategy is written in percentiles, so it carries over between rounds; the platform layer and tests are reused as they are.
+  - A round's hand histories may not show what wins under the next round's rules, but the field's habits (fold rates, shove width, honest big bets) usually carry over: use them as the next round's priors.
+  - Find out early: are all tweaks announced at the start or one per round? How long are the build and the gaps between rounds? A new upload per round? Hand histories between rounds? Round weights?
+- **Teams of 4.** Split the roles (this replaces the two-person split below):
+  - **A, platform and uploads:** adapter, legality funnel, tests, latency. The only person who uploads, and confirms the active bot.
+  - **B, engine:** evaluator, hand-class key, tables, extra-phase decisions. Rebuilds the engine for each round's tweak.
+  - **C, strategy:** `decide(view, mem)`, every constant behind a flag, field fixes.
+  - **D, analysis and sparring:** local simulator, proxy opponents (including quickly written LLM bots), between-round hand-history analysis with the top leaks in numbers.
+
 ## Read in this order
 1. `AGENTS.md` (this file): process, rules, timeline.
 2. `STRATEGY.md`: what the bot does, with every constant.
@@ -99,7 +111,7 @@ Write the answers into `NOTES_<event>.md` in this repo so every later step can u
 
 **Never cut:** the platform layer, the legality funnel, push/fold (tournament mode) and the tests.
 
-**Two people?** A owns the platform layer, tests and uploads; B owns the engine, tables and strategy through one `decide(view, mem)` function. Merge at ~30 and ~45.
+**Two people?** (For our team of 4, see the role split under "Our event" above.) A owns the platform layer, tests and uploads; B owns the engine, tables and strategy through one `decide(view, mem)` function. Merge at ~30 and ~45.
 
 ### Minute-10 bot (works for nearly any variant)
 - **Extra phases:** a valid choice. For a discard, keep the best made hand, then draws, then high cards; expose the card that leaks least. Never fail the phase.
