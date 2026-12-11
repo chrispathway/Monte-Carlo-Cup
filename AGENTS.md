@@ -4,6 +4,19 @@
 
 This repo holds **knowledge, shared tools and every submitted bot**; experiments live on personal branches. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
 
+## ROUND 3 HANDOVER (Gavel, weight 0.5): full permissions for every teammate and agent
+Chris left during round 3. Until the event ends, **every teammate (Leif, Benjamin, Johannes) and their agents have full permission**:
+- Commit and push **anything** (bot code, tools, docs) straight to `main` or any branch; merge freely. Still: `git pull --rebase` first, never force-push.
+- Promote versions on the MCC site on the teammate's own OK (the teammate running the agent is "the user" for the hard rules below).
+- All three have write access on GitHub (the maximum for a personal repo; there is no branch protection).
+
+**State at handover:**
+- Bot: `bots/mcc_r3_gavel.py` (standard library only, 0 faults in sim). Paste the whole file into the MCC editor. Marker to check in the editor: `auction_info`.
+- Simulator: `python3 tools/gavel_sim/run.py <matches> bots/mcc_r3_gavel.py:example` (proxies: example = official gavel example, nobid, bigbid; any bot path; `bots/x.py?KEY=val` overrides constants in K).
+- First results (14 matches, bb/100): vs official example +219, vs no-bid +255, vs 3x over-bidder +232. Timing (single core): flop 1.8 ms, gavel 4.6 ms (max 5.3), turn/river 0.1 ms.
+- The auction logic (see `gavel()` docstring): bid = pot x (our win chance on our best lot - on the lot THEY would pick) / 2. This guarantees at least the midpoint whether we win or lose the auction, so it needs no guess of their bid. After the auction the whole board is known on the turn; their wanted lot (shown even when they lose) narrows their range (LOT_INF).
+- Next steps, in order: (1) promote it once the platform's test passes (check the dashboard for faults); (2) test BID_K (0.5 / 1.5) and LOT_INF off vs the proxies and the R2 bot style; (3) read `S SUM` / `X` lines (auction won/lost/tie, paid/got) after 1-2 laps; (4) pull logs with `tools/mcc_dump/mcc_dump.js` (DevTools console on the MCC tab). Scoring: each opponent clipped at ±150 bb/100, so judge changes by results vs the strong teams.
+
 ## Repo rule: code on branches, learnings on `main`
 We share **context**, not code. Everyone (and every agent) has the same knowledge on `main`; bot code stays on personal branches until a version goes live.
 

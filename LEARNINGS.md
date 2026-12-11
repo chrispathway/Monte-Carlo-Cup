@@ -129,3 +129,13 @@ Rules of thumb:
 - The browser only has display code; the engine, scoring and other bots run on the server. Nothing to "reverse engineer" for an edge, and tampering with the API would break the rules.
 - Live laps score = bb/100 with **each opponent clipped at ±150**, shown with a 95% range, "a preview: only the settlement counts". The board shows an **Event score** (across rounds), a **Playoff score** (shown for some teams; top 3 get a podium), and "Won round N" badges for round winners. Standings are frozen until a round ends.
 - Consequence for strategy: chips won beyond +150 bb/100 against weak bots are worthless; losses against strong teams count fully down to -150. Our R2 bot was +200..+800 vs house bots (wasted) and about -60..-90 vs the strongest teams (counted). For round 3, judge changes by the average of **clipped** per-opponent results, weighted toward the strong teams, not by total chips.
+
+---
+
+## Round 3: Gavel (river auction, weight 0.5)
+
+### R3 21:10 Chris+Claude: auction = bid half the value gap; first bot + simulator
+- Rules: after the turn card, 3 lots; sealed bids; the higher bid names the river and pays its bid TO THE OPPONENT (outside the pot); ties pick a random lot; bid capped at the pot; both wanted lots and bids are public.
+- Reasoning: winning at bid b is worth V_win - b, losing to their bid c is worth V_lose + c. Bidding (V_win - V_lose)/2 makes both outcomes worth at least the midpoint, so it is safe against any bidder. V_lose uses the lot each of their hands would pick (not our worst lot). Their wanted lot is shown even when they lose: a strong read on their hand.
+- Evidence (`tools/gavel_sim`, 14 matches): the official example bids 0 in most hands (int() rounds small bids down: 1961 of 2194 auctions tied vs a no-bidder); a 3x over-bidder beats it by 11. Our bot: vs example +219, no-bid +255, 3x bidder +232; 0 faults; gavel 4.6 ms.
+- Status: TENTATIVE (proxies only). Code: `bots/mcc_r3_gavel.py` on main.
