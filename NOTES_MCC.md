@@ -10,6 +10,7 @@ Legend: **(seen)** = on the platform or in the starter code. **(verify)** = infe
 
 | Item | What we know |
 |---|---|
+| Event | Dec 11 2026, **17:00-21:00**, ETH Zürich main building. **6K prize.** ~**361 registered** on Luma, so probably ~90 teams. No public rules: the Luma page and the MCC site's public pages have none (checked) |
 | Site | `mcc.quant-finance-club.ch`, with tabs **Workspace** (in-browser editor), **Dashboard**, **Hands** (replayer), plus a **Chat** button (seen) |
 | Team | **ETHedgehogs**: Chris (Chrispathway), Leif, Benjamin, Johanne Aschoff. Each member has their own draft tab in the editor (Mine / Leif / Benjamin / Johanne Aschoff) (seen) |
 | Rounds | **3 rounds.** Each unlocks when the organisers start it, and **its rules appear only then, for every team at once.** Rounds 2-3 are locked until then (seen). Expect a new tweak or variant each round |
@@ -19,6 +20,24 @@ Legend: **(seen)** = on the platform or in the starter code. **(verify)** = infe
 | Results | The Hands tab lists matches by opponent: "Laps, settlements and your tests appear here as they finish". Each hand shows **HAND / POT / CHIPS**, a step-through replayer, **Actions** and **Bot log** (seen). "Lap" probably means a pass of matches against the other teams (verify) |
 | Testing | Workspace → **Test**: run "My draft" vs `house_fold` (always folds), `house_call` (always calls), `house_random` (random legal actions), `house_tag` (tight-aggressive, "strongest") or **"Our live version (v0)"** (seen). Use the live version as the paired baseline |
 | Unknown | Stack size; hands per match; scoring (net chips?); time limit per decision; allowed imports; whether `Bot` persists across hands; whether hole cards are shown at showdown; full `state` fields (verify all at round 1 start) |
+
+### How evaluation (probably) works: confirm in the round Info tab, the Dashboard, or Chat
+No published rules yet. What the platform implies:
+- **Tests are practice only.** In "Test" you pick the opponent (a house bot or our live version). Results show up in Hands but almost certainly don't score.
+- **Scored play = our live bot vs other teams' live bots, heads-up.**
+  - The Hands tab filters by "All opponents" and the replayer shows "Opponent vs ETHedgehogs".
+  - "**Laps**" are most likely repeated passes of pairings against other teams while a round runs.
+  - "**Settlements**" are most likely the end-of-round tally that turns chips into the round score.
+  - House bots may also fill pairings (unknown).
+- **The live version is what plays.** If laps run throughout the 60 minutes, **every minute with a weak live bot costs score**, so get a good bot live early.
+- **Final score ≈ weighted sum of round scores** (round 1 weight 0.2; rounds 2-3 probably more).
+
+**Consequences:**
+1. Optimise against the **field of starter-derived team bots** (§3), not against the house bots. House bots are proxies; `house_tag` is the best one.
+2. Beating house bots locally proves little (avalon's v4 lesson in `docs/no-limit-2026.md`). Use them as smoke tests and paired comparisons vs our live version.
+3. The real evidence is our scored matches in Hands. Analyse them per opponent as soon as laps appear.
+
+**Ask the organisers in Chat:** "How are rounds scored: heads-up vs every other team (round robin), house bots, or both? What are laps and settlements? Is it net chips? Does a new submission during a round play in that round's remaining laps? What's the time limit per action, stack size and hands per match?"
 
 ## 2. The API (from the starter bot) (seen)
 
