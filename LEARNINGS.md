@@ -67,3 +67,9 @@ Rules of thumb:
 ### R2 20:15 Claude: the MCC site has a JSON API (for log gathering)
 - The web app (React) loads data from `/matches?limit=50&opponent=<id>`, `/matches/<id>/hands?offset=0&limit=200` and `/stats?...`, plus bot logs per half. Authenticated by the browser session.
 - So hand histories for every opponent can be pulled as JSON from a logged-in browser (Network tab, or an agent driving the browser) instead of copying screenshots. Ask the organisers first whether automated access is OK.
+
+### R2 20:45 Chris+Claude: "never fold" (live v9) loses to the field; it pays off matched-high showdowns
+- Evidence: live dashboard v9: -120 to -205 bb/100 vs the top 10, showdown chips -33,898 over 22,544 showdowns, big blind -32,993, aggression 0.71, fold to bet 29%. Local sim, 28 matches each: v9 vs official example +13, vs tight -28 (its "both high" showdowns: -7,474 chips), vs never-adapted +115. **Our seesaw-equity bot vs v9: +307.5 ±13.3 bb/100.**
+- Why: v9 calls every bet. When both say high and the opponent bets, it holds a strong hand (house bots and most teams bet honestly), so calling everything bleeds at showdown. The mismatch shove and the low inversion (both in v9) are right but don't make up for it.
+- Status: CONFIRMED (dashboard + sim). Code: `bots/submitted/r2_v9_team.py` (stand-in for `mcc.equity` in `tools/seesaw_sim/mcc.py`).
+- Carries to next round? Yes: respect bets in a matched showdown; never-fold only where a showdown can't lose (mismatched calls).
