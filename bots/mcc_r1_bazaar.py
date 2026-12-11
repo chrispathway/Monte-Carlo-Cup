@@ -58,6 +58,8 @@ K = {
     # opponent stats (shrunk to priors)
     "PRIOR_W": 6.0, "FOLD_PRIOR": 0.40, "AGG_PRIOR": 0.20,
     "STATION_FOLD": 0.20, "FOLDER_FOLD": 0.65, "MANIAC_AGG": 0.45, "MIN_OBS": 6,
+    # logging: 0 = errors only, 1 = summaries, 2 = summaries + one line per hand
+    "LOG": 2, "LOG_SUMMARY_EVERY": 50,
 }
 
 RANKS = "23456789TJQKA"
@@ -272,6 +274,12 @@ class Bot:
         self.pk_zero = 0
         self.pk_best = 0
         self.errors = 0
+        # logging state
+        self.hl = {"acts": [], "hist": []}
+        self._last_e = None
+        self.L = {"n": 0, "net": 0, "btn": 0, "bb": 0, "sd": 0, "sd_n": 0, "nosd": 0,
+                  "vpip": 0, "pfr": 0, "faced": 0, "folded": 0, "clash": 0,
+                  "my_pk": [0, 0, 0], "op_pk": [0, 0, 0], "max_ms": 0.0, "min_clock": None}
 
     # ----- optional hooks ---------------------------------------------------
     def on_match_start(self, info):
@@ -281,6 +289,7 @@ class Bot:
         try:
             self._new_hand(hand.get("hand"))
             self.cur_market = list(hand.get("market") or [])
+            self.hl["button"] = hand.get("button")
         except Exception:
             pass
 
@@ -297,15 +306,29 @@ class Bot:
             self._record_pick(result.get("hand", self.hand_id), self.cur_market, op, result.get("clash"))
         except Exception:
             pass
+        try:
+            self._log_hand(result)
+        except Exception as e:
+            self._log("loghand", e)
         self.cur_hist = []
 
     # ----- market pick ------------------------------------------------------
     def pick(self, state):
+        t0 = time.perf_counter()
         try:
-            return self._pick(state)
+            choice = self._pick(state)
         except Exception as e:
             self._log("pick", e)
-            return 0
+            choice = 0
+        try:
+            self.hl["pick"] = choice
+            self.hl["hole1"] = (state.get("hole") or ["?"])[0]
+            self.hl["market"] = list(state.get("market") or [])
+            self.hl["button"] = state.get("button")
+            self._time(t0, state)
+        except Exception:
+            pass
+        return choice
 
     def _pick(self, state):
         hole = state.get("hole") or []
@@ -360,17 +383,25 @@ class Bot:
 
     # ----- betting ------------------------------------------------------------
     def act(self, state):
+        t0 = time.perf_counter()
+        self._last_e = None
         try:
             kind, amount = self._decide(state)
         except Exception as e:
             self._log("act", e)
             kind, amount = "check", 0
         try:
-            return self._legal(state, kind, amount)
+            out = self._legal(state, kind, amount)
         except Exception as e:
             self._log("legal", e)
             legal = state.get("legal") or []
-            return {"action": "check"} if "check" in legal else {"action": "fold"}
+            out = {"action": "check"} if "check" in legal else {"action": "fold"}
+        try:
+            self._record_act(state, out)
+            self._time(t0, state)
+        except Exception:
+            pass
+        return out
 
     def _decide(self, st):
         hand = st.get("hand")
@@ -399,6 +430,7 @@ class Bot:
         if e is None:
             e = equity(hole, board, opp_known, dead, self._budget(st), min_sims=self._min_sims(st))
             self.eq_cache[key] = e
+        self._last_e = e
 
         ctx = {
             "opp_known": opp_known,
@@ -566,6 +598,7 @@ class Bot:
         return 24
 
     def _new_hand(self, hand):
+        self.hl = {"hand": hand, "acts": [], "hist": []}
         self.hand_id = hand
         self.cur_opp_pick = None
         self.eq_cache = {}
@@ -575,3 +608,113 @@ class Bot:
         self.errors += 1
         if self.errors <= 5:
             print("ERR %s: %r" % (where, err))
+
+    # ----- logging (copy the Bot log to analyse; never affects play) ---------
+    def _time(self, t0, st):
+        ms = (time.perf_counter() - t0) * 1000.0
+        if ms > self.L["max_ms"]:
+            self.L["max_ms"] = ms
+        c = st.get("clock_ms")
+        if isinstance(c, (int, float)) and (self.L["min_clock"] is None or c < self.L["min_clock"]):
+            self.L["min_clock"] = c
+
+    def _record_act(self, st, out):
+        hl = self.hl
+        hl["hole"] = list(st.get("hole") or [])
+        hl["hist"] = list(st.get("history") or [])
+        hl["button"] = st.get("button")
+        hl["opp_pick"] = st.get("opp_pick")
+        hl["clash"] = bool(st.get("clash", False))
+        if st.get("market"):
+            hl["market"] = list(st.get("market"))
+        to_call = st.get("to_call", 0) or 0
+        pot = st.get("pot", 0) or 0
+        street = st.get("street") or "?"
+        a = out.get("action")
+        hl.setdefault("acts", []).append((street, a, out.get("amount"), self._last_e, to_call, pot))
+        hl["last"] = (street, a, out.get("amount"))
+
+    def _hist_str(self):
+        hl = self.hl
+        hist = list(hl.get("hist") or [])
+        last = hl.get("last")
+        if last:
+            hist.append([last[0], "me", last[1], last[2] or 0])
+        code = {"fold": "f", "check": "x", "call": "c", "raise": "r"}
+        parts, cur = [], None
+        for h in hist:
+            if len(h) < 3:
+                continue
+            st = str(h[0])[:1]
+            if st != cur:
+                parts.append(st + ":")
+                cur = st
+            c = code.get(h[2], str(h[2])[:1])
+            if h[1] == "me":
+                c = c.upper()
+            if h[2] == "raise" and len(h) > 3:
+                c += str(h[3])
+            parts[-1] += c + " "
+        return "|".join(p.strip() for p in parts)
+
+    def _log_hand(self, result):
+        hl, L = self.hl, self.L
+        d = result.get("delta") or 0
+        sd = bool(result.get("showdown"))
+        btn = hl.get("button")
+        L["n"] += 1
+        L["net"] += d
+        L["btn" if btn else "bb"] += d
+        if sd:
+            L["sd"] += d
+            L["sd_n"] += 1
+        else:
+            L["nosd"] += d
+        acts = hl.get("acts", [])
+        pf = [a for a in acts if a[0] == "preflop"]
+        if any(a[1] in ("call", "raise") for a in pf):
+            L["vpip"] += 1
+        if any(a[1] == "raise" for a in pf):
+            L["pfr"] += 1
+        for a in acts:
+            if a[0] != "preflop" and a[4] > 0:
+                L["faced"] += 1
+                if a[1] == "fold":
+                    L["folded"] += 1
+        pk, op = hl.get("pick"), hl.get("opp_pick")
+        if isinstance(pk, int) and 0 <= pk <= 2:
+            L["my_pk"][pk] += 1
+        if isinstance(op, int) and 0 <= op <= 2:
+            L["op_pk"][op] += 1
+        if hl.get("clash"):
+            L["clash"] += 1
+        if K["LOG"] >= 2:
+            dec = " ".join(
+                "%s%s%s@%s%s" % (a[0][:1], {"fold": "F", "check": "X", "call": "C", "raise": "R"}.get(a[1], "?"),
+                                 a[2] if a[1] == "raise" else "",
+                                 ("%.2f" % a[3]) if a[3] is not None else "-",
+                                 ("/p%.2f" % (a[4] / float(a[5] + a[4]))) if a[4] else "")
+                for a in acts)
+            opp_hole = result.get("opp_hole") or []
+            board = result.get("board") or []
+            print("H%s %s %s mk=%s pk=%s/%s%s | %s | %s | d=%+d %s%s%s" % (
+                hl.get("hand", result.get("hand")), "BTN" if btn else "BB",
+                "".join(hl.get("hole") or [hl.get("hole1", "?")]),
+                "".join(hl.get("market") or []), pk, op, " CLASH" if hl.get("clash") else "",
+                self._hist_str(), dec, d, "SD" if sd else "nosd",
+                (" opp=" + "".join(opp_hole)) if opp_hole else "",
+                (" b=" + "".join(board)) if board else ""))
+        if K["LOG"] >= 1 and L["n"] % K["LOG_SUMMARY_EVERY"] == 0:
+            self._log_summary()
+
+    def _log_summary(self):
+        L = self.L
+        n = max(1, L["n"])
+        st = self._stats()
+        print("SUM n=%d net=%+d (%.0f bb/100) btn=%+d bb=%+d sd=%+d(%d) nosd=%+d vpip=%.0f%% pfr=%.0f%% "
+              "fold2bet=%d/%d oppfold=%d/%d (%.2f) oppagg=%.2f station=%s folder=%s maniac=%s "
+              "mypk=%s opppk=%s clash=%d err=%d maxms=%.1f minclock=%s" % (
+                  L["n"], L["net"], L["net"] / 2.0 / n * 100, L["btn"], L["bb"], L["sd"], L["sd_n"], L["nosd"],
+                  100.0 * L["vpip"] / n, 100.0 * L["pfr"] / n, L["folded"], L["faced"],
+                  self.folds_n, self.bets_n, st["fold"], st["agg"], st["station"], st["folder"], st["maniac"],
+                  L["my_pk"], L["op_pk"], L["clash"], self.errors, L["max_ms"], L["min_clock"]))
