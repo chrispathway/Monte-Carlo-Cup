@@ -1,0 +1,135 @@
+# AGENTS.md: operating manual for building our poker bot
+
+**Mission:** win an algorithmic poker tournament (working name: Monte Carlo Cup) whose exact setup is unknown until the event. Expect a **poker variant, probably not plain hold'em**, possibly a **short build window** (No Limit 2026 gave 60 minutes), **tight time limits**, a **field of AI-written bots**, and **multiple scored rounds** with resubmission between them.
+
+This repo holds **knowledge, not code**. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
+
+## Read in this order
+1. `AGENTS.md` (this file): process, rules, timeline.
+2. `STRATEGY.md`: what the bot does, with every constant.
+3. `docs/variant-playbook.md`: adapting to the announced variant (do the four-axis triage first).
+4. `docs/build-and-test.md`: architecture, platform-layer traps, speed, tests, evaluation, between-round analysis.
+5. `docs/no-limit-2026.md`: the closest precedent (format, API shape, field data, lessons).
+6. `docs/fullhouse-2026-analysis.md`: the friend's 2026 FullHouse post-mortem (what wins in a bot field, with numbers).
+7. `docs/algorithmic-poker-primer.md`: background, if needed.
+
+**The official kit and rules override everything here.** Where they disagree with these docs, the kit wins. Say so out loud and adapt.
+
+## Hard rules for the agent
+1. **Never break the live bot.** Keep the last good version (file, zip and hash). Upload only after the test suite passes. **Never upload or activate anything without the user's explicit OK.** Tell them what changed and the measured numbers first.
+2. **Zero failed decisions is non-negotiable:**
+   - `act`/`decide` is wrapped in try/except with a legal fallback;
+   - every action goes through the legality funnel;
+   - exceptions are counted, never silently swallowed.
+3. **Respect the event rules:**
+   - If bots must be "built from scratch", don't paste prepared code from anywhere. These docs are knowledge only, on purpose.
+   - No network or LLM calls in the bot at play time.
+   - No forbidden imports.
+   - No learning across tables or matches if that's banned.
+   - Only the allowed AI tools (No Limit named specific ones: check our event's rules and tell the user if Claude Code isn't on the list).
+4. **Evidence over intuition:**
+   - Every strategy change sits behind a named flag in one constants dict.
+   - Report measured numbers (paired tests, behaviour diffs, latency p99/max), not impressions.
+   - Real-field hand histories beat local self-play every time.
+5. **Small steps:** one or two changes per release, each tested.
+6. **Ask the user when the rules are genuinely ambiguous,** such as scoring details, whether prepared code is allowed, or which AI tools are allowed. Otherwise pick the safe default and say which one you picked.
+
+## Step 0: intake (minutes 0-5). Answer these from the rules and kit before writing code
+
+**Format and scoring**
+- Table size? Heads-up / 6-max / 8-max.
+- Cash-style (chips, stacks reset or flat blinds) or tournament (rising blinds, placement points, ICM at a hand cap)? Exact payouts?
+- Number of hands or tables per round; number of rounds; round weights; when the bot freezes; how activation works.
+- Tie-breaks, side prizes, filler seats.
+
+**Limits**
+- Time per decision and per match; time bank; what counts toward it (import, init).
+- What happens on a timeout, an error or an illegal action, and on a crash (restart limits)?
+- The upload/validation test and its conditions (e.g. no time bank).
+- Memory and file-size limits; allowed packages (is eval7 there? numpy?); Python version; forbidden imports.
+
+**API**
+- Entry point and signature.
+- The state fields; the action constructors (raise-to vs raise-by); how legal actions and raise bounds are exposed.
+- Event/history format.
+- State persistence (in-process vs passed-in memory bytes); per-table or per-match init hooks.
+- The **convention questions:**
+  - Does a stack include the current bet?
+  - Does the pot include this street's bets?
+  - Is our own action echoed?
+  - Are kinds strings or enums?
+  - How are seats numbered?
+  - Is the call amount "chips added" or a total?
+
+**Variant**
+- Deck; hole cards; board schedule; hand ranking (and special rules).
+- Extra phases or action kinds (discard, select, expose, bid, swap), with their defaults on failure.
+- What becomes public.
+
+  → Classify it on the four axes in `docs/variant-playbook.md`.
+
+**Process**
+- Practice rounds?
+- **Are hand histories downloadable**, and when?
+- Submission cadence.
+- Is a local simulator included? An ICM helper? (**Unit-test it**: No Limit's was wrong.)
+
+Write the answers into `NOTES_<event>.md` in this repo so every later step can use them.
+
+## The build-hour timeline (compress or stretch to the real window)
+
+| Minutes | Do | Done when |
+|---|---|---|
+| 0-5 | Intake (above). Read the kit's README, rules and examples. Answer the convention questions **from the SDK source**. | Notes written |
+| 5-15 | **Minute-10 bot, uploaded:** platform layer (canonical view, legality funnel, try/except, state envelope, warm-up) + a trivial strategy (below). Run tests 1-4. Upload with the user's OK; **confirm it's active**. | A legal bot is live |
+| 15-30 | **Variant engine + tables:** evaluator from the rules (tested), class key, `build_tables` (multiprocessing), percentiles and equity vs widths. Then the **preflop** spec from `STRATEGY.md` §4. Test, measure latency, upload. | Preflop is strategy-complete |
+| 30-45 | **Postflop:** size-aware range narrowing, deadline Monte Carlo, facing-bet rules, bet-size EV, the extra-phase decision (max equity), light opponent stats. All tests + latency on grader-like hardware. Upload. | Full strategy live |
+| 45-55 | **Cheap field fixes** behind flags: fold one pair to raises and overbets; call small river bets wider; thin heads-up river value; light 3-bets vs folders; wider shove-calling vs observed wide jammers; table-size-specific open rates. Paired test each; keep only non-losers. Upload by minute 55. | Best tested bot live |
+| 55-60 | Hands off. Confirm the active bot. Prepare log analysis scripts for round 1. | |
+
+**If behind, cut in this order (never cut safety):**
+1. Field fixes.
+2. Bet-size EV: replace with "bet 2/3 pot if e ≥ 0.65, else check".
+3. Range narrowing: keep the preflop width only.
+
+**Never cut:** the platform layer, the legality funnel, push/fold (tournament mode) and the tests.
+
+**Two people?** A owns the platform layer, tests and uploads; B owns the engine, tables and strategy through one `decide(view, mem)` function. Merge at ~30 and ~45.
+
+### Minute-10 bot (works for nearly any variant)
+- **Extra phases:** a valid choice. For a discard, keep the best made hand, then draws, then high cards; expose the card that leaks least. Never fail the phase.
+- **Preflop:** a crude strength proxy (pairs and high cards; for multi-card hands, the best 2-card subset).
+  - Tournament mode: jam ≤ 10-12 bb with the top ~25-30%.
+  - Otherwise raise 2.5 bb with the top ~18-20%; fold the rest; check when free.
+- **Postflop:** bet 2/3 pot and call with top pair or better (a variant-adjusted equivalent); otherwise check or fold.
+
+## Round loop (every scoring window)
+Follow `docs/build-and-test.md` §6:
+1. Failures first.
+2. Then forward-EV tables from our hand histories.
+3. Then the field profile.
+4. Then **one** targeted change behind a flag: paired test, behaviour diff within the `STRATEGY.md` §10 bands.
+5. Upload ≥ 3 minutes before the round freezes, with the user's OK. Confirm the active bot.
+
+Later rounds usually weigh more: **spend effort where the weight is**, and in the last round ship only a clear win.
+
+**Per-round deadlines (relative to the round start):**
+- T−15: change chosen.
+- T−8: packed.
+- T−6: gated.
+- T−3: uploaded and confirmed.
+
+A missed deadline means the previous bot stays live, which is fine.
+
+## Prompts the user can paste
+- **Kickoff:** "Tonight's setup: <rules / kit path / variant text>. Read AGENTS.md and follow Step 0, then the timeline. Report the intake answers first."
+- **After intake:** "Build the platform layer and the minute-10 bot; run tests 1-4; show me numbers before upload."
+- **Between rounds:** "Round <k> hand histories are at <path>. Run the round loop: failures, forward-EV tables, field profile, top 3 leaks with numbers, then propose ONE change, test it paired against the live bot, and recommend ship or don't ship."
+
+## What wins (memorise)
+1. **Never crash or time out.**
+2. **Don't bust**; respect big bets and raises.
+3. **Raise or fold** preflop; steal and 3-bet the over-folders with card-based ranges; fold to 4-bets.
+4. **Read bet sizes and public cards.**
+5. **Keep it simple.**
+6. **Learn from real logs every round.**
