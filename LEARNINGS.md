@@ -91,3 +91,10 @@ Rules of thumb:
 - What changed vs v10: whole strategy replaced (seesaw-equity engine, EV-based high/low call, mismatch shove, polarized reading of bettors); keeps Leif's intel log (X line per river/showdown hand, SUM every 50 hands with fold_by_street and junk_bets).
 - Test numbers: sim vs v9/v10 strategy +301 bb/100; vs previous version of itself +144..+153; vs proxies +198..+643; platform house_tag test (earlier version) +231. 0 faults.
 - Next: after 1-2 laps compare the dashboard with v10's (-1,766 / -2,488 per lap) and read SUM lines vs the toughest 2-3 opponents.
+
+### R2 21:40 Chris+Claude: Larp Street (our toughest, -90 ±151) says "high" only with its top ~35%; we lose the both-high showdowns
+- Evidence: 4 bot logs, 80 hands vs Larp Street, net -460. Both low: 28 hands +253. Mismatch: 41 hands, 0 (they never fold, so our mismatch shove is neutral). **Both high: 11 hands -713** (1 win, 8 stacks lost; their hand was at 0.84-0.99 every time).
+- Their "high" rate by their river percentile: 0-0.25: 0/17, 0.25-0.5: 0/14, **0.5-0.75: 10/21**, 0.75-1: 19/20. Our model has only two buckets (P(high | bottom half), P(high | top half)), so it learns b ~0.7 and assumes their high callers are spread over the whole top half. In reality their high threshold is ~0.65, so our 0.65-0.9 hands are worth much less than we think, and we stack off with them pre-river. They bet or raise nearly every street with any hand (junk_bets 7/14) and never fold (0 folds in 80 hands).
+- The seesaw call itself is right (saying low with a 0.8 hand would be worse); the leak is the money put in before the river.
+- Fix idea for the next round (NOT shipped: too little time to test): learn P(high | their pct) in 4 buckets (priors 0.15/0.15/0.85/0.85) and use it in river_ev and the pre-river seesaw_equity. That is a better model of everyone, not a Larp Street special. Test it against a proxy with a 0.65 high threshold and against the current proxies first.
+- Status: TENTATIVE (one opponent, 80 hands; the per-bucket habit counts are solid).
