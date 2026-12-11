@@ -235,3 +235,38 @@ Shrink each toward the starter-like prior with ~6 pseudo-observations.
 - Stack depth; hands per match; are stacks reset each hand?
 - Allowed imports beyond `mcc` (numpy? eval7?).
 - Are showdown cards visible to bots, or only in the replayer?
+
+## 7. Round 1 (Bazaar) learnings: carry these into rounds 2-3
+
+| Version | Change | vs house_tag (bb/100) | Notes |
+|---|---|---|---|
+| v2 | Equity vs the known card, smart pick, value bets, logging | -210 ±162 | Lost at showdown: -54k showdown vs +50k non-showdown on the dashboard |
+| v3 | Range narrowing when facing postflop bets; maniac threshold 0.45 → 0.60 | -48, -32 | Backtest on the log: +489 chips over 61 hands. v3 vs v2: +105 ±108 |
+| v4 | Fold to 3-bets below 0.66; limp-fold vs raises | +72.5 ±76 | Live chart rose about +10k in 5 laps; 30/62 opponents beaten |
+
+**What worked (FullHouse lessons confirmed):**
+- **Big bets are honest.**
+  - Equity against a random hand overstates our chances when facing bet-bet-bet lines.
+  - Blending in equity against "hands that use their hole cards" (flop 0.45, turn 0.65, river 0.75) fixed most of the showdown losses.
+- **Respect re-raises:**
+  - Calling 3-bets with 0.55-0.65 lost about 450 chips per 200 hands against house_tag.
+  - Raise or fold: limp-calling raises lost about 107 per 200 hands.
+- **The "maniac" flag must not fire on ordinary tight-aggressive bots.** house_tag's aggression was 0.44-0.50, so the threshold is now 0.60.
+
+**Process that worked:**
+1. Paste the Bot log.
+2. Backtest the rule offline on the logged hands.
+3. Run the platform test vs house_tag twice, plus head to head vs our live version.
+4. Promote.
+
+Logs: `K["LOG"]=2` prints one line per hand and a `SUM` line every 50 hands.
+
+**Scoring reminder:**
+- Results are clipped at ±150 per opponent, so crushing house_call or house_random adds nothing.
+- The points come from competent tight-aggressive bots.
+- Clashes (55% against house_tag) are neutral.
+
+**Open leaks (small samples; check in round 2):**
+- We fold a lot to small flop c-bets: fold-to-bet is about 50%. That is right against house_tag but may be exploitable by bots that c-bet wide.
+- The BB calls raises to 5-6 with 0.40-0.50, then often folds the flop.
+- The button limps hands rated 0.42-0.52; limp-folding costs 2 chips each time.
