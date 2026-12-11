@@ -111,3 +111,10 @@ Rules of thumb:
 - Lesson: the proposal's -4465 was real, but the hands it flips into showdowns cost almost as much. Always price both sides of a flip.
 - Also tested: 4-band high/low habit (HL_BANDS) +8 ±9 vs a "high only above 0.65" proxy, -18 vs maniac (84 matches): not shipped.
 - Status: CONFIRMED (real logs + sim).
+
+### R2 22:30 Chris+Claude: field profile from the dump (300 newest matches, 71 opponents, 7050 river hands, live v12/v13)
+- Chips by call type: both high +3.1/hand (1746), both low +2.6/hand (2365), calls differ +0.3/hand (2939). 0 errors in 432 halves.
+- **Field P(high) by their river pct band** (0-.25/.25-.5/.5-.75/.75-1): 0.04 / 0.09 / 0.76 / 0.97. Per opponent, P(high | .5-.75) ranges 0.21-1.0 (quartiles 0.64/0.81/0.93). So most bots use roughly "high iff top half"; a few (Larp Street) only call high near the top. Our 2-bucket model is close for most; this is why HL_BANDS gains little.
+- **Our losses are middle hands, and they come from chips in BEFORE the river, not river betting.** Both high with our 0.5-0.75 hand: -20.7/hand (759 hands, -9700 of it all-in before the river); both low with 0.25-0.5: -14.7/hand (1097; -8900 all-in before the river). River betting itself is positive: calling their bets with our top band +16.3/hand river part, betting top band +7.6/hand; folds to river bets lose only the pot already in. Middle hands are the worst hands in seesaw; the lever is how much goes in pre-river with them (pre-river call/jam thresholds), not the river.
+- They never fold in these logs (0 opponent folds in 7050 river hands); we folded 791.
+- Status: CONFIRMED (real logs). Next-round idea: test tighter pre-river calling of jams with middling se, in sim + replay on these logs.
