@@ -43,6 +43,7 @@ K = {
     "MISMATCH_SHOVE": True,
     # opponent's high/low habit: P(high | weak hand), P(high | strong hand), learned at showdowns
     "A_PRIOR": 0.15, "B_PRIOR": 0.85, "HL_W": 3.0,
+    "HL_BANDS": False,         # learn P(high) in 4 bands of their river pct (not 2 halves): some say high only with their top ~35%
     "FOLDER_FOLD": 0.6, "PRIOR_W": 6.0, "FOLD_PRIOR": 0.4,
     "JAM_FRACTION": 0.45, "MAX_MS": 4.0,
     "LOG": 2,                  # 0 = errors only, 1 = summaries, 2 = + one X line per river/showdown hand
@@ -169,7 +170,11 @@ def _pct(srt, x, n):
     return (lo + 0.5 * (hi - lo - 1)) / n
 
 
-def seesaw_equity(my, board, budget_s, a=0.15, b=0.85, k=12, max_runouts=400):
+def _band(p):
+    return (p > 0.25) + (p > 0.5) + (p > 0.75)
+
+
+def seesaw_equity(my, board, budget_s, q=(0.15, 0.15, 0.85, 0.85), k=12, max_runouts=400):
     """Expected pot share before the river. Per sampled runout, k random opponent hands; each player
     calls high with a top-half hand (the opponent: with prob b if top half, a if bottom half);
     calls differ -> 0.5, both high -> better hand wins, both low -> worse hand wins."""
@@ -188,7 +193,7 @@ def seesaw_equity(my, board, budget_s, a=0.15, b=0.85, k=12, max_runouts=400):
         srt = sorted(os + [ms])
         mh = _pct(srt, ms, k) > 0.5
         for o in os:
-            oh = rnd() < (b if _pct(srt, o, k) > 0.5 else a)
+            oh = rnd() < q[_band(_pct(srt, o, k))]
             if mh != oh or o == ms:
                 tot += 0.5
             elif (ms > o) == mh:
@@ -212,7 +217,7 @@ def river_info(my, board):
     return {"ms": ms, "mp": _pct(srt, ms, n), "opp": opp, "srt": srt, "n": n}
 
 
-def river_ev(ri, a, b, aggr=0.0, side=None, bet_narrow=0.0, junk=0.0):
+def river_ev(ri, q, aggr=0.0, side=None, bet_narrow=0.0, junk=0.0):
     """side None: (EV of saying high, EV of saying low), in units of half the pot.
     side 'high'/'low' (both said it): our chance to win, against the hands that would have said it."""
     ms = ri["ms"]
@@ -220,7 +225,7 @@ def river_ev(ri, a, b, aggr=0.0, side=None, bet_narrow=0.0, junk=0.0):
     for s, p in ri["opp"]:
         w = ((1 - junk) * p ** aggr + junk * (1 - p) ** aggr) if aggr else 1.0
         r = 1.0 if ms > s else (0.0 if ms < s else 0.5)   # we win a high showdown
-        ph = b if p > 0.5 else a                            # they say high
+        ph = q[_band(p)]                                    # they say high
         if side is None:
             evh += w * ph * (2 * r - 1)
             evl += w * (1 - ph) * (1 - 2 * r)
@@ -270,6 +275,7 @@ class Bot:
         self.bets_n = self.folds_n = 0
         self.fold_by = {}       # street of our last bet -> [their folds, our bets]
         self.hl = [0, 0, 0, 0]  # weak showdowns, weak ones called high, strong showdowns, strong called high
+        self.hb = [[0, 0] for _ in range(4)]  # per band of their river pct: [showdowns, called high]
         self.bet_sd = [0, 0]    # showdowns after they bet the flop/turn: [all, with a bottom-half hand]
         self.L = {"n": 0, "net": 0, "sd": 0, "nosd": 0, "riv": 0, "mis": 0, "mis_d": 0, "hh": 0, "hh_d": 0,
                   "ll": 0, "ll_d": 0, "max_ms": 0.0, "min_clock": None}
@@ -308,6 +314,8 @@ class Bot:
                 i = 2 if p > 0.5 else 0
                 self.hl[i] += 1
                 self.hl[i + 1] += side == "high"
+                self.hb[_band(p)][0] += 1
+                self.hb[_band(p)][1] += side == "high"
                 if self._aggr() > 0:
                     self.bet_sd[0] += 1
                     self.bet_sd[1] += p < 0.5
@@ -316,9 +324,14 @@ class Bot:
             self._log("end", e)
 
     def _ab(self):
+        """Their P(high) per band of their river pct (4 values)."""
         w = K["HL_W"]
+        if K["HL_BANDS"]:
+            return tuple((n1 + (K["B_PRIOR"] if i > 1 else K["A_PRIOR"]) * w) / (n0 + w)
+                         for i, (n0, n1) in enumerate(self.hb))
         h = self.hl
-        return ((h[1] + K["A_PRIOR"] * w) / (h[0] + w), (h[3] + K["B_PRIOR"] * w) / (h[2] + w))
+        a, b = (h[1] + K["A_PRIOR"] * w) / (h[0] + w), (h[3] + K["B_PRIOR"] * w) / (h[2] + w)
+        return (a, a, b, b)
 
     def _aggr(self):
         """Weight exponent for their river hand: streets (flop, turn) on which they bet or raised."""
@@ -341,8 +354,7 @@ class Bot:
             if state.get("hand") != self.hand_id:
                 self._new_hand(state.get("hand"))
             ri = self._river([parse_card(c) for c in state["hole"]], [parse_card(c) for c in state["board"]])
-            a, b = self._ab()
-            evh, evl = river_ev(ri, a, b, self._aggr(), junk=self._junk())
+            evh, evl = river_ev(ri, self._ab(), self._aggr(), junk=self._junk())
             side = "high" if evh >= evl else "low"
         except Exception as e:
             self._log("seesaw", e)
@@ -389,8 +401,7 @@ class Bot:
             return self._river_act(st, hole, board, to_call, pot)
         se = self.cache.get(len(board))
         if se is None:
-            a, b = self._ab()
-            se = preflop_se(*hole) if not board else seesaw_equity(hole, board, self._budget(st), a, b)
+            se = preflop_se(*hole) if not board else seesaw_equity(hole, board, self._budget(st), self._ab())
             self.cache[len(board)] = se
         if not board:
             return self._preflop(st, se, to_call, pot)
@@ -441,8 +452,7 @@ class Bot:
             if K["MISMATCH_SHOVE"] and "raise" in (st.get("legal") or []):
                 return "raise", st.get("max_raise", 0)
             return ("call", 0) if to_call else ("check", 0)
-        a, b = self._ab()
-        e = river_ev(self._river(hole, board), a, b, self._aggr(), side=mine,
+        e = river_ev(self._river(hole, board), self._ab(), self._aggr(), side=mine,
                      bet_narrow=K["R_BET_NARROW"] if to_call else 0.0, junk=self._junk())
         if to_call == 0:
             if e >= K["R_VALUE_BIG"]:
@@ -522,10 +532,11 @@ class Bot:
                 "%.2f" % self.ri["mp"] if self.ri else "-", "".join(oh) or "??", pct, "".join(bd),
                 (ms or "-")[:1], (os_ or "-")[:1], acts, d))
         if K["LOG"] >= 1 and L["n"] % 50 == 0:
-            a, b = self._ab()
+            q = self._ab()
+            a, b = q[0], q[3]
             print("SUM n=%d net=%+d (%.0f bb/100) sd=%+d nosd=%+d river=%d mismatch=%d/%+d high=%d/%+d low=%d/%+d "
-                  "opp_high(weak)=%.2f opp_high(strong)=%.2f junk_bets=%d/%d bets=%d folds=%d fold_by_street=%s err=%d maxms=%.1f minclock=%s" % (
+                  "opp_high(weak)=%.2f opp_high(strong)=%.2f bands=%s junk_bets=%d/%d bets=%d folds=%d fold_by_street=%s err=%d maxms=%.1f minclock=%s" % (
                       L["n"], L["net"], L["net"] / 2.0 / L["n"] * 100, L["sd"], L["nosd"], L["riv"], L["mis"],
-                      L["mis_d"], L["hh"], L["hh_d"], L["ll"], L["ll_d"], a, b, self.bet_sd[1], self.bet_sd[0], self.bets_n, self.folds_n,
+                      L["mis_d"], L["hh"], L["hh_d"], L["ll"], L["ll_d"], a, b, "/".join("%d:%d" % (x[1], x[0]) for x in self.hb), self.bet_sd[1], self.bet_sd[0], self.bets_n, self.folds_n,
                       " ".join("%s=%d/%d" % (k[:2], v[0], v[1]) for k, v in self.fold_by.items()),
                       self.errors, L["max_ms"], L["min_clock"]))
