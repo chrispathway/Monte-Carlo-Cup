@@ -85,3 +85,9 @@ Rules of thumb:
 - Tested and rejected: stab only while they fold to our bets >= 35% (FullHouse "no bluffs into callers"). It cost 20-45 vs every proxy and 42 vs the previous version: the bots seen so far fold enough. It stays a flag (`STAB_MIN_FOLD`, now 0) in case live logs show a field that never folds (SUM line `folds/bets`).
 - Status: TENTATIVE (sim only; the previous version stands in for a smart opponent). Code: `chris/r2-seesaw` 92a61c0. New SUM field `junk_bets=x/n` shows the live junk share.
 - Carries to next round? Yes, if the next variant also rewards weak hands: model bettors as polarized and learn the mix from showdowns.
+
+### R2 21:15 Chris: promoted our seesaw-equity bot live (replaces v10)
+- File: `bots/submitted/r2_v11_chris.py` (= `chris/r2-seesaw` 92a61c0; marker `junk_bets`). Version number assumed v11: rename if the site shows another.
+- What changed vs v10: whole strategy replaced (seesaw-equity engine, EV-based high/low call, mismatch shove, polarized reading of bettors); keeps Leif's intel log (X line per river/showdown hand, SUM every 50 hands with fold_by_street and junk_bets).
+- Test numbers: sim vs v9/v10 strategy +301 bb/100; vs previous version of itself +144..+153; vs proxies +198..+643; platform house_tag test (earlier version) +231. 0 faults.
+- Next: after 1-2 laps compare the dashboard with v10's (-1,766 / -2,488 per lap) and read SUM lines vs the toughest 2-3 opponents.
