@@ -65,8 +65,6 @@ K = {
     "NARROW": True, "NARROW_MIX": {"flop": 0.45, "turn": 0.65, "river": 0.75}, "NARROW_L2_ADD": 0.10,
     "BLUFF_PRIOR": 0.20, "BLUFF_PRIOR_W": 5.0,  # learned: how often their postflop bets were air at showdown
     "CALL_MARGIN_N": [(0.40, 0.00), (0.75, 0.02), (1.20, 0.04), (999.0, 0.06)],
-    # v5: once they have called/raised a postflop bet, our own bets also use the narrowed range
-    "NARROW_BET": True, "VALUE_N": 0.55, "VALUE_BIG_N": 0.72,
     # logging: 0 = errors only, 1 = summaries, 2 = summaries + one line per hand
     "LOG": 2, "LOG_SUMMARY_EVERY": 50,
 }
@@ -536,20 +534,11 @@ class Bot:
             self.sd_air += 1
 
     def _narrow_level(self, st, street, board):
-        if not K["NARROW"] or street == "preflop" or len(board) < 3:
+        if not K["NARROW"] or street == "preflop" or len(board) < 3 or not (st.get("to_call") or 0):
             return 0
-        S = self._stats()
-        if S["maniac"]:
+        if self._stats()["maniac"]:
             return 0
         hist = [h for h in (st.get("history") or []) if len(h) >= 3 and h[0] != "preflop"]
-        if not (st.get("to_call") or 0):  # our betting decision
-            if not K["NARROW_BET"] or S["station"]:
-                return 0
-            commit = {h[0] for h in hist if h[1] == "opp" and h[2] in ("call", "raise")}
-            if not commit:
-                return 0
-            opp_raised = any(h[1] == "opp" and h[2] == "raise" for h in hist)
-            return 2 if (len(commit) >= 2 or opp_raised) else 1
         opp_streets = {h[0] for h in hist if h[1] == "opp" and h[2] == "raise"}
         we_bet_here = any(h[0] == street and h[1] == "me" and h[2] == "raise" for h in hist)
         if len(opp_streets) >= 2 or we_bet_here:
@@ -629,10 +618,9 @@ class Bot:
         opp_vis_pairs = any((c >> 2) in ctx["board_ranks"] for c in ctx["opp_known"])
 
         if to_call == 0:
-            nb = getattr(self, "_narrowed", 0)
-            value = (K["VALUE_N"] if nb else K["VALUE"]) - (0.05 if S["station"] else 0.0)
+            value = K["VALUE"] - (0.05 if S["station"] else 0.0)
             frac = None
-            if e >= (K["VALUE_BIG_N"] if nb else K["VALUE_BIG"]):
+            if e >= K["VALUE_BIG"]:
                 frac = 1.0 if street == "river" else 0.75
             elif e >= value:
                 frac = 0.5 if street == "river" else 0.55
