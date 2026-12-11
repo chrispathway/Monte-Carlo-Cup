@@ -6,6 +6,54 @@ Legend: **(seen)** = on the platform or in the starter code. **(verify)** = infe
 
 ---
 
+## 0. Official rules (pasted at round 1 start; these override everything below)
+
+**Plain rules**
+- **Game:** heads-up NLHE. Every hand is independent: 100 chips each (50 bb), blinds 1/2.
+- **Order:** the button posts the small blind and acts first preflop; the big blind acts first postflop.
+- **Result** per hand = chips at the end − 100.
+- **Raises:**
+  - Raise amounts are **raise-TO** ints in [min_raise, max_raise].
+  - Min raise-to = opp street bet + max(last increment, 2).
+  - Fold is never legal when check is; check and call are never both legal.
+- **State:**
+  - `hand, street, hole, board, pot` (pot includes both street bets);
+  - `to_call, my_stack, opp_stack, my_street_bet, opp_street_bet, legal`;
+  - `min_raise`/`max_raise` (only present when raise is legal);
+  - `history` [street, "me"/"opp", action, amount];
+  - `clock_ms, button, variant`.
+- **Hooks:** `on_hand_start(hand)`, `on_hand_end(result)` (hand, delta, showdown, board, opp_hole), optional `on_match_start(info)`.
+- **Faults and time:**
+  - An illegal, late or missing answer becomes check, else fold, and counts as a fault.
+  - **100 ms per answer**; the time bank per half = **15 ms per deal + 500 ms**. A late answer costs the full 100 ms.
+  - An empty bank or a crash means default actions for the rest of the half.
+- **Scoring:**
+  - **Duplicate matches:** deals are replayed with seats and cards swapped, and bots restart with no memory.
+  - Score = 25/n·Σd in bb/100. **All-in situations are scored by average equity** over the remaining boards.
+  - Each opponent's result is **clipped to ±150**.
+  - Round score = **average over every other team + 4 house bots** (fold, call, random, tag).
+- **Settlement:**
+  - Settlement at round end plays **the version live at that moment** on fresh deals. Laps are only a preview.
+  - A team plays only once it has **promoted** its own version.
+  - Ties: last-round score, then earlier rounds, then fewer faults.
+- **Information leak:** after a match, both halves reveal the opponent's cards, including folded hands. Others can read ours the same way.
+
+**Round 1: Bazaar (weight 0.2, 60 min)**
+- Each player gets **1 private card**. A **3-card face-up market** is dealt, and after the blinds both players `pick(state)` an index 0-2 at the same time.
+- **Different picks:** each takes their card. **Each player then knows one of the other's two cards** (`market[opp_pick]`), and the third card is dead.
+- **Clash (same pick):** all 3 market cards are dead, and each player gets a private random card (`hole[1]`).
+- **`pick` receives** hand, hole (1 card), board [], market, button, variant. It is timed like an action.
+- **Pick failures:**
+  - No `pick` method → index 0, no fault (**the starter always picks 0**).
+  - An exception or bad return → index 0 + a fault.
+- **`act` state adds** `market, my_pick, opp_pick, clash`. Read them with `state.get(...)`.
+- **The helper can't fix an opponent card:** `mcc.equity(hole, board, sims, dead=[...])` treats every unnamed card as live. To use the known opponent card we need our own evaluator. `bots/mcc_r1_bazaar.py` has one, tested against brute force.
+- **Edges:**
+  1. Equity against the KNOWN opponent card.
+  2. A pick that avoids clashes (the starter always takes 0) and denies the opponent the best card.
+  3. Never bluff into a visible card that pairs the board.
+  4. Value-bet big against callers.
+
 ## 1. Platform and format
 
 | Item | What we know |
@@ -21,7 +69,7 @@ Legend: **(seen)** = on the platform or in the starter code. **(verify)** = infe
 | Testing | Workspace → **Test**: run "My draft" vs `house_fold` (always folds), `house_call` (always calls), `house_random` (random legal actions), `house_tag` (tight-aggressive, "strongest") or **"Our live version (v0)"** (seen). Use the live version as the paired baseline |
 | Unknown | Stack size; hands per match; scoring (net chips?); time limit per decision; allowed imports; whether `Bot` persists across hands; whether hole cards are shown at showdown; full `state` fields (verify all at round 1 start) |
 
-### How evaluation (probably) works: confirm in the round Info tab, the Dashboard, or Chat
+### How evaluation (probably) works (superseded by §0, official rules)
 No published rules yet. What the platform implies:
 - **Tests are practice only.** In "Test" you pick the opponent (a house bot or our live version). Results show up in Hands but almost certainly don't score.
 - **Scored play = our live bot vs other teams' live bots, heads-up.**
