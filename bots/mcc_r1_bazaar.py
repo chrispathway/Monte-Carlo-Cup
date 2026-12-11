@@ -46,6 +46,8 @@ K = {
     "BB_ISO": 0.58, "BB_ISO_TO": 8,
     "THREEBET": 0.68,
     "JAM_VS_RERAISE": 0.70,
+    "CALL_VS_3BET": 0.66,      # we raised, they re-raised: call only with this (respect re-raises)
+    "LIMP_CALL_MARGIN": 0.20,  # we limped, they raised: raise-or-fold, so mostly fold
     "PF_CALL_MARGIN": [(6, 0.06), (12, 0.10), (30, 0.14), (999, 0.16)],  # (raise-to <=, margin)
     # postflop
     "VALUE_BIG": 0.80, "VALUE": 0.62, "RAISE_VALUE": 0.85,
@@ -587,7 +589,8 @@ class Bot:
         if my_raises >= 1:  # we raised and they re-raised
             if e >= K["JAM_VS_RERAISE"]:
                 return "raise", st.get("max_raise", 0)
-            if e >= price + 0.08:
+            need = price + 0.08 if S["maniac"] else max(price + 0.08, K["CALL_VS_3BET"])
+            if e >= need:
                 return "call", 0
             return "fold", 0
 
@@ -595,6 +598,9 @@ class Bot:
         if e >= K["THREEBET"]:
             return "raise", 3 * opp_bet
         m = margin_for(K["PF_CALL_MARGIN"], opp_bet)
+        we_limped = st.get("button") and any(h[1] == "me" and h[2] == "call" for h in acts)
+        if we_limped and not S["maniac"]:
+            m = max(m, K["LIMP_CALL_MARGIN"])
         if S["maniac"]:
             m -= 0.05
         if e >= price + m:
