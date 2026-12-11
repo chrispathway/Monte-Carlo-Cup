@@ -57,7 +57,12 @@ K = {
     "JAM_FRACTION": 0.45,      # a raise-to above this share of our chips becomes all-in
     # opponent stats (shrunk to priors)
     "PRIOR_W": 6.0, "FOLD_PRIOR": 0.40, "AGG_PRIOR": 0.20,
-    "STATION_FOLD": 0.20, "FOLDER_FOLD": 0.65, "MANIAC_AGG": 0.45, "MIN_OBS": 6,
+    "STATION_FOLD": 0.20, "FOLDER_FOLD": 0.65, "MANIAC_AGG": 0.60, "MIN_OBS": 6,
+    # range narrowing when facing a postflop bet: opponent's hand must use its hole cards
+    # (level 1), or be second pair or better / two-category jump (level 2: barrels, raises)
+    "NARROW": True, "NARROW_MIX": {"flop": 0.45, "turn": 0.65, "river": 0.75}, "NARROW_L2_ADD": 0.10,
+    "BLUFF_PRIOR": 0.20, "BLUFF_PRIOR_W": 5.0,  # learned: how often their postflop bets were air at showdown
+    "CALL_MARGIN_N": [(0.40, 0.00), (0.75, 0.02), (1.20, 0.04), (999.0, 0.06)],
     # logging: 0 = errors only, 1 = summaries, 2 = summaries + one line per hand
     "LOG": 2, "LOG_SUMMARY_EVERY": 50,
 }
@@ -172,8 +177,34 @@ def score7(cards):
     return (ks[0] << 16) | (ks[1] << 12) | (ks[2] << 8) | (ks[3] << 4) | ks[4]
 
 
-def equity(my, board, opp_known, dead, budget_s, max_sims=800, min_sims=24):
-    """P(win) + P(tie)/2 for `my` vs an opponent holding `opp_known` + unknown card(s)."""
+def _board_info(board):
+    if len(board) < 3:
+        return -1, 0
+    bcat = score7(board) >> 20
+    rs = sorted({c >> 2 for c in board}, reverse=True)
+    return bcat, (rs[1] if len(rs) > 1 else rs[0])
+
+
+def _opp_ok(sc, bcat, btop2, level):
+    """Would a value-betting opponent hold this hand (score `sc` on the current board)?"""
+    cat = sc >> 20
+    if cat <= bcat:
+        return False
+    if level <= 1 or cat >= bcat + 2 or cat >= 3:
+        return True
+    if cat == 1:
+        return ((sc >> 16) & 15) >= btop2
+    return True
+
+
+def equity(my, board, opp_known, dead, budget_s, max_sims=800, min_sims=24, narrow=0, mix=0.0):
+    """P(win) + P(tie)/2 for `my` vs an opponent holding `opp_known` + unknown card(s).
+    narrow>0: blend (weight `mix`) with equity vs only the hands that connect with the board."""
+    if narrow and len(board) >= 3:
+        bcat, btop2 = _board_info(board)
+    else:
+        narrow = 0
+        bcat = btop2 = 0
     used = set(my)
     used.update(board)
     used.update(opp_known)
@@ -184,32 +215,48 @@ def equity(my, board, opp_known, dead, budget_s, max_sims=800, min_sims=24):
     if need_b == 0:
         mine = score7(my + board)
         if need_o == 1:  # exact over the opponent's unknown card
-            w = t = 0
+            w = t = wr = tr = nr = 0
             base = opp_known + board
             for x in deck:
                 o = score7(base + [x])
-                if mine > o:
+                r = 1.0 if mine > o else (0.5 if mine == o else 0.0)
+                if r == 1.0:
                     w += 1
-                elif mine == o:
+                elif r == 0.5:
                     t += 1
-            return (w + 0.5 * t) / max(1, len(deck))
+                if narrow and _opp_ok(o, bcat, btop2, narrow):
+                    nr += 1
+                    wr += r
+            e_all = (w + 0.5 * t) / max(1, len(deck))
+            if narrow and nr >= 3:
+                return mix * wr / nr + (1 - mix) * e_all
+            return e_all
     k = need_o + need_b
     sample = random.sample
     t_end = time.perf_counter() + budget_s
     w = t = n = 0
+    wr = nr = 0.0
     while n < max_sims:
         s = sample(deck, k)
+        oh = opp_known + s[:need_o]
         b = board + s[need_o:] if need_b else board
         a = score7(my + b) if need_b else mine
-        o = score7(opp_known + s[:need_o] + b)
-        if a > o:
+        o = score7(oh + b)
+        r = 1.0 if a > o else (0.5 if a == o else 0.0)
+        if r == 1.0:
             w += 1
-        elif a == o:
+        elif r == 0.5:
             t += 1
+        if narrow and _opp_ok(score7(oh + board) if need_b else o, bcat, btop2, narrow):
+            nr += 1
+            wr += r
         n += 1
         if n >= min_sims and (n & 7) == 0 and time.perf_counter() > t_end:
             break
-    return (w + 0.5 * t) / max(1, n)
+    e_all = (w + 0.5 * t) / max(1, n)
+    if narrow and nr >= 8:
+        return mix * wr / nr + (1 - mix) * e_all
+    return e_all
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +320,8 @@ class Bot:
         self.pk_n = 0
         self.pk_zero = 0
         self.pk_best = 0
+        self.sd_bets = 0       # showdowns where the opponent bet postflop
+        self.sd_air = 0        # ... with a hand that did not use its hole cards
         self.errors = 0
         # logging state
         self.hl = {"acts": [], "hist": []}
@@ -302,6 +351,10 @@ class Bot:
                         self.opp_raises += 1
             if not result.get("showdown") and (result.get("delta") or 0) > 0:
                 self.folds_n += 1  # they folded to our bet or raise
+            try:
+                self._learn_bluffs(result)
+            except Exception:
+                pass
             op = result.get("opp_pick", self.cur_opp_pick)
             self._record_pick(result.get("hand", self.hand_id), self.cur_market, op, result.get("clash"))
         except Exception:
@@ -385,6 +438,7 @@ class Bot:
     def act(self, state):
         t0 = time.perf_counter()
         self._last_e = None
+        self._narrowed = 0
         try:
             kind, amount = self._decide(state)
         except Exception as e:
@@ -425,11 +479,14 @@ class Bot:
             dead = [c for c in market if c not in hole and c not in opp_known]
         street = st.get("street") or {0: "preflop", 3: "flop", 4: "turn", 5: "river"}.get(len(board), "river")
 
-        key = (hand, len(board))
+        level = self._narrow_level(st, street, board)
+        key = (hand, len(board), level)
         e = self.eq_cache.get(key)
         if e is None:
-            e = equity(hole, board, opp_known, dead, self._budget(st), min_sims=self._min_sims(st))
+            e = equity(hole, board, opp_known, dead, self._budget(st), min_sims=self._min_sims(st),
+                       narrow=level, mix=self._narrow_mix(street, level))
             self.eq_cache[key] = e
+        self._narrowed = level
         self._last_e = e
 
         ctx = {
@@ -444,6 +501,47 @@ class Bot:
         if kind == "raise":
             self.bets_n += 1
         return kind, amount
+
+    def _narrow_mix(self, street, level):
+        if not level:
+            return 0.0
+        mix = K["NARROW_MIX"].get(street, 0.6) + (K["NARROW_L2_ADD"] if level >= 2 else 0.0)
+        w = K["BLUFF_PRIOR_W"]
+        bluff = (self.sd_air + K["BLUFF_PRIOR"] * w) / (self.sd_bets + w)
+        scale = max(0.0, min(1.0, (0.5 - bluff) / 0.3))  # 0.2 -> full narrowing, 0.5+ -> none
+        return mix * scale
+
+    def _learn_bluffs(self, result):
+        """At showdown: did the opponent bet postflop with a hand that did not use its hole cards?"""
+        opp_hole = result.get("opp_hole") or []
+        board_s = result.get("board") or []
+        if len(opp_hole) != 2 or len(board_s) < 3:
+            return
+        hist = list(self.cur_hist) + ([[self.hl["last"][0], "me", self.hl["last"][1], 0]] if self.hl.get("last") else [])
+        nb = {"flop": 3, "turn": 4, "river": 5}
+        bet_streets = [h[0] for h in hist if len(h) >= 3 and h[1] == "opp" and h[2] == "raise" and h[0] in nb]
+        if not bet_streets:
+            return
+        oh = [parse_card(c) for c in opp_hole]
+        board = [parse_card(c) for c in board_s]
+        last = bet_streets[-1]
+        b = board[:nb[last]]
+        bcat, btop2 = _board_info(b)
+        self.sd_bets += 1
+        if not _opp_ok(score7(oh + b), bcat, btop2, 1):
+            self.sd_air += 1
+
+    def _narrow_level(self, st, street, board):
+        if not K["NARROW"] or street == "preflop" or len(board) < 3 or not (st.get("to_call") or 0):
+            return 0
+        if self._stats()["maniac"]:
+            return 0
+        hist = [h for h in (st.get("history") or []) if len(h) >= 3 and h[0] != "preflop"]
+        opp_streets = {h[0] for h in hist if h[1] == "opp" and h[2] == "raise"}
+        we_bet_here = any(h[0] == street and h[1] == "me" and h[2] == "raise" for h in hist)
+        if len(opp_streets) >= 2 or we_bet_here:
+            return 2
+        return 1
 
     def _stats(self):
         w = K["PRIOR_W"]
@@ -542,15 +640,16 @@ class Bot:
         # facing a bet or raise
         price = to_call / float(pot + to_call)
         ratio = to_call / float(max(1, pot - to_call))
-        m = margin_for(K["CALL_MARGIN"], ratio)
+        narrowed = getattr(self, "_narrowed", 0)
+        m = margin_for(K["CALL_MARGIN_N"] if narrowed else K["CALL_MARGIN"], ratio)
         we_bet_this_street = any(h[1] == "me" and h[2] == "raise" for h in acts)
-        if we_bet_this_street:
+        if we_bet_this_street and not narrowed:
             m += K["VS_RAISE_EXTRA"]
         if street == "river" and ratio <= 0.4:
             m = 0.0  # small river bets are bluff-heavy: call wider
         if S["maniac"]:
             m -= 0.05
-        if to_call >= 0.5 * my_stack and e < 0.72 and not S["maniac"]:
+        if to_call >= 0.5 * my_stack and e < 0.72 and not S["maniac"] and not narrowed:
             m += 0.06  # stack-off guard against big bets and raises
         if e >= K["RAISE_VALUE"]:
             return "raise", 3 * opp_bet
@@ -713,8 +812,8 @@ class Bot:
         st = self._stats()
         print("SUM n=%d net=%+d (%.0f bb/100) btn=%+d bb=%+d sd=%+d(%d) nosd=%+d vpip=%.0f%% pfr=%.0f%% "
               "fold2bet=%d/%d oppfold=%d/%d (%.2f) oppagg=%.2f station=%s folder=%s maniac=%s "
-              "mypk=%s opppk=%s clash=%d err=%d maxms=%.1f minclock=%s" % (
+              "mypk=%s opppk=%s clash=%d err=%d maxms=%.1f minclock=%s air=%d/%d" % (
                   L["n"], L["net"], L["net"] / 2.0 / n * 100, L["btn"], L["bb"], L["sd"], L["sd_n"], L["nosd"],
                   100.0 * L["vpip"] / n, 100.0 * L["pfr"] / n, L["folded"], L["faced"],
                   self.folds_n, self.bets_n, st["fold"], st["agg"], st["station"], st["folder"], st["maniac"],
-                  L["my_pk"], L["op_pk"], L["clash"], self.errors, L["max_ms"], L["min_clock"]))
+                  L["my_pk"], L["op_pk"], L["clash"], self.errors, L["max_ms"], L["min_clock"], self.sd_air, self.sd_bets))
