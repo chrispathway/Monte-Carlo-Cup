@@ -78,3 +78,10 @@ Rules of thumb:
 - Evidence: live v10, 2 laps: 27/71 beaten, -1,766 and -2,488 per lap, top 10 opponents -380 to -580 bb/100 (all clipped at -150); fold to bet 0%, showdown -10,819, button -19,691. Platform test Leif's draft vs house_tag +115.8 ±112.9; our seesaw-equity bot +231 vs house_tag. Strategy is identical to v9, so the sim result (ours +307 ±13 vs v9) applies.
 - Worth keeping from Leif's log for later rounds: an X line per river/showdown hand with opponent cards, class and percentile, sides and actions; fold-to-our-bet by street and bet size; opponent bet sizes, jams and leads.
 - Status: CONFIRMED.
+
+### R2 21:10 Chris+Claude: against smart bots, read a river bettor as polarized (strong OR junk)
+- Idea (from FullHouse + "assume every team runs a strong Claude"): in seesaw, junk wins "both low", so a seesaw-aware bettor bets both ends. Weighting the bettor's range by strength only (`pct**aggr`) misreads them. New: weight `(1-j)*pct**aggr + j*(1-pct)**aggr`, where j = share of their flop/turn bets that showed down a bottom-half hand (prior 0.25, weight 4).
+- Evidence (sim, duplicate matches, bb/100): new vs previous version (beb2b12) +144 ±11 and +153 ±15; with the junk weighting off it is -71 ±8, so the weighting is the gain. Against the proxies it is unchanged within noise: example -12, never-adapted -1, tight -16, maniac +1, random +52, v9 0. 0 faults.
+- Tested and rejected: stab only while they fold to our bets >= 35% (FullHouse "no bluffs into callers"). It cost 20-45 vs every proxy and 42 vs the previous version: the bots seen so far fold enough. It stays a flag (`STAB_MIN_FOLD`, now 0) in case live logs show a field that never folds (SUM line `folds/bets`).
+- Status: TENTATIVE (sim only; the previous version stands in for a smart opponent). Code: `chris/r2-seesaw` 92a61c0. New SUM field `junk_bets=x/n` shows the live junk share.
+- Carries to next round? Yes, if the next variant also rewards weak hands: model bettors as polarized and learn the mix from showdowns.
