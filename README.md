@@ -14,4 +14,4 @@ Context and strategy for an algorithmic poker-bot tournament whose exact setup (
 | [`docs/fullhouse-2026-analysis.md`](docs/fullhouse-2026-analysis.md) | Digest of the FullHouse 2026 top-20 post-mortem (the PDF in this repo) |
 | [`docs/algorithmic-poker-primer.md`](docs/algorithmic-poker-primer.md) | Background: how bot poker competitions work, the state of the art, tools |
 
-**Contributing:** `main` is protected. Work on a branch and open a pull request.
+**Access:** shared read-only; only the repo owner pushes to `main`. To suggest a change, open an issue.
