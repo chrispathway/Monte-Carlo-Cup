@@ -98,3 +98,9 @@ Rules of thumb:
 - The seesaw call itself is right (saying low with a 0.8 hand would be worse); the leak is the money put in before the river.
 - Fix idea for the next round (NOT shipped: too little time to test): learn P(high | their pct) in 4 buckets (priors 0.15/0.15/0.85/0.85) and use it in river_ev and the pre-river seesaw_equity. That is a better model of everyone, not a Larp Street special. Test it against a proxy with a 0.65 high threshold and against the current proxies first.
 - Status: TENTATIVE (one opponent, 80 hands; the per-bucket habit counts are solid).
+
+### R2 21:55 Chris+Claude: two "both low" fixes proposed from v12 data (2037 river hands); both rejected in sim
+- Proposal 1: always say high when our hand is in the top half (v12: we said low with a top-half hand and they also said low in 61 hands, -2510). The 61 hands would have split, but the 73 hands where they said high (+313 now) would turn into both-high showdowns against their strong high range (Larp Street: their hand 0.84-0.99 in every both-high). In the Larp Street sample those 5 hands go from -100 to about -140. Sim, 28 matches: vs current +13 ±7, vs previous version +21 (noise), **vs example -36, vs tight -60, vs v9 -29**.
+- Proposal 2: in a both-low river, call a bet only with a bottom-25% hand (v12: -2401 over 181 hands with 25-50% hands, pre-river chips included). Tested the principled version (R_BET_NARROW 2 -> 4: read a low bettor as even weaker): vs current +19 ±8, example +1, tight -14, **maniac -104**, v9 -14. It costs heavily against wide bettors.
+- Lesson: a "would have been a split" count must also price the hands that flip from a split into a showdown. Bucket losses that include pre-river chips overstate what a river-only fix can save.
+- Status: CONFIRMED (sim) for this bot and these proxies. Code: flags HIGH_ABOVE_HALF (scratch only), R_BET_NARROW.
