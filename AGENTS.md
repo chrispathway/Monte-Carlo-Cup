@@ -2,12 +2,24 @@
 
 **Mission:** win the **Monte Carlo Cup (MCC)** at the ETH Quant Finance Club: **heads-up** bot poker, 3 rounds whose rules unlock one at a time, with every team starting from the same starter bot. **The live event context is in `NOTES_MCC.md`: read it first.** The general docs were written before we knew the format and assume 6-8-player tournaments; where they differ, `NOTES_MCC.md` wins.
 
-This repo holds **knowledge, not code**. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
+This repo holds **knowledge, shared tools and every submitted bot**; experiments live on personal branches. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
 
-## Repo rule: only the owner pushes to `main`
-- **Only the repo owner (chrispathway) pushes or merges to `main`.** Everyone else: create a branch, push it, and open a pull request; the owner reviews and merges.
-- **Agents:** before committing, check whose GitHub account you're on (`gh api user --jq .login`). Unless it's chrispathway, never commit on `main`: create a branch first. Never merge pull requests and never force-push.
-- GitHub can't enforce this on our plan, so it's on each of us.
+## Repo rule: code on branches, learnings on `main`
+We share **context**, not code. Everyone (and every agent) has the same knowledge on `main`; bot code stays on personal branches until a version goes live.
+
+**Push straight to `main` (anyone, any agent): knowledge only.**
+- `LEARNINGS.md`: the shared lab book. **Append** an entry after every test, log analysis or rule discovery (format at the top of the file). Never edit or delete someone else's entry; mark it `REFUTED by <entry>` in a new entry instead.
+- `NOTES_MCC.md`, `docs/`, `AGENTS.md`: facts about the event, rules and process.
+- Before each push: `git pull --rebase`, then a small commit that touches only these files. Never force-push.
+
+**On your own branch (`<name>/<topic>`, e.g. `leif/jam-logic`): all bot code and experiments.**
+- Don't merge experiment branches into `main` and don't merge each other's branches. Take an idea from another branch by reading its `LEARNINGS.md` entry, not by merging code.
+
+**Two kinds of code do go to `main`:**
+- **Every version that goes live.** Whoever promotes a version on the MCC site commits the exact file to `bots/submitted/r<round>_v<version>.py` in the same minute, with a `LEARNINGS.md` entry: what changed, who, the test numbers. The latest file is the baseline everyone branches from and tests against. (Round 1 lost this: Leif's live bot, v6 and v7 were never in the repo, so we couldn't compare them.)
+- **Shared measurement tools** (`tools/`, e.g. the simulator), so every number is measured the same way. Change them through a pull request.
+
+**Agents:** check the account (`gh api user --jq .login`) and the current branch before committing. On `main`, commit only the knowledge files above (plus `bots/submitted/` when asked to record a live version). Never merge pull requests and never force-push.
 
 ## Our event: what we know so far (ETH Quant Finance Club hackathon, 2026-12-11)
 - **3 rounds, each with its own challenge or tweak.** Expect the rules or variant to change between rounds, not one variant all night. Consequences:
@@ -22,6 +34,7 @@ This repo holds **knowledge, not code**. The bot gets written on the day from th
   - **D, analysis and sparring:** local simulator, proxy opponents (including quickly written LLM bots), between-round hand-history analysis with the top leaks in numbers.
 
 ## Read in this order
+0. `LEARNINGS.md`: **what the team has measured so far** (all members, all rounds). Read it before proposing any change, and append to it after every test.
 1. `NOTES_MCC.md`: **our event.** Platform, API, how to exploit the starter bot, the heads-up v1 spec, the per-round process.
 2. `AGENTS.md` (this file): process, rules, timeline.
 3. `STRATEGY.md`: general strategy principles and constants (multiway; heads-up overrides are in `NOTES_MCC.md`).

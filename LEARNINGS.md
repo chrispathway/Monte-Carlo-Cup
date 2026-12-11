@@ -1,0 +1,52 @@
+# LEARNINGS.md: the team's shared lab book
+
+Everyone and every agent reads this before proposing a change and **appends** to it after every test, log analysis or rule discovery. Push it straight to `main` (`git pull --rebase` first). Code stays on branches; see the repo rule in `AGENTS.md`.
+
+**Entry format** (newest at the bottom of each round's section):
+
+```
+### R<round> <HH:MM> <who>: <one-line claim>
+- Evidence: <test type: platform test / live dashboard / local sim / log analysis>, <numbers ± error>, <sample size>
+- Status: CONFIRMED | TENTATIVE | REFUTED (by <entry>)
+- Code: <branch or commit, constant name>
+- Carries to next round? <yes / no / maybe, why>
+```
+
+Rules of thumb:
+- **Platform tests are 200 hands (100 deals in both seats): about ±75-160 bb/100.** One test is a hint; three tests in agreement, or the local sim, are evidence.
+- Results per opponent are **clipped at ±150 bb/100**. Crushing weak bots adds nothing; the score moves with the opponents we lose to.
+- Only the version live at the round's end is settled.
+
+---
+
+## Round 1: Bazaar (settled: **18th**, final live version **v7**, 22/37 opponents beaten in the settlement lap)
+
+### Results and versions
+- Live history: v2 (logging) → v3 (range narrowing) → v4 (respect 3-bets) → Leif's bot → v6 → **v7 settled**. Only our v2-v5 (`bots/mcc_r1_bazaar.py` history) are in the repo; **Leif's live bot, v6 and v7 are not**. Whoever has them: commit them to `bots/submitted/` with an entry below.
+- Settlement lap (v7): toughest GYMND -250, RiemannPlaysPoker -233, Team AllIn -204, Diloco -169, Dr. Benner -168 (all clipped at -150). **Diloco appeared among our toughest opponents under v4, v6 and v7.**
+- v6 live (2 laps): 55/71 beaten; toughest Diloco, TYZ, "Sir raise a lot", EmptyHouse, KEBAB_QURAC. VPIP 74%, PFR 40%, aggression 1.22.
+- v4 live (5 laps): 30/62 beaten. Field-wide: showdown chips -4,741 vs no-showdown +80,161 → **we win by making them fold, and lose at showdown.**
+
+### Confirmed (platform evidence)
+- **Zero faults in every version.** Try/except around `act`/`pick` and the legality funnel work; keep that skeleton.
+- **Fold to 3-bets below 0.66 equity** (v4 `CALL_VS_3BET`): calling 3-bets with 0.55-0.65 lost ~450 chips per 200 hands vs house_tag. house_tag went -210 (v2) → -48/-32 (v3) → +72.5 (v4).
+- **The maniac flag must not fire on solid bots:** house_tag's aggression is 0.44-0.50, so threshold 0.60 with ≥10 observed actions. (Leif's bot used 0.45 after 6 actions; that misfires.)
+- **Range narrowing when they bet postflop** (v3): "their hand must use their hole cards" blended in per street (flop 0.45 / turn 0.65 / river 0.75). Backtest on 61 house_tag hands: +489 chips.
+- **Platform tests reuse the same deals** across runs (identical H0..H99 cards in three tests). Differences between runs are bot randomness only.
+
+### Local simulator (`tools/bazaar_sim`, same deals, seats swapped, 0 faults in ~100k hands)
+- **v5 (narrowed equity for our own value bets) vs v4: -7.9 ±3.1 bb/100** (28k hands). Worse vs every proxy (starter-like -30, tight -22). → Making our own value bets tighter after they call costs value. **REFUTED idea.**
+- **v6 (= v5 + 3-bet small opens from the BB at ≥0.63) vs v4: -2.2 ±3.9**; vs starter -30, vs tight -12. v6 was kept live anyway (good live laps; differences vs weak bots are clipped).
+- 200-hand mirror tests v5 vs v4 on the platform: +7.2, -7.3, -7.5 → pure noise, as the sim predicted.
+- Johannes's branch `codex/bazaar-simulation-candidate` (own simulator `bazaar_sim.py`): candidate 1 (keep requested raise sizes; treat small river bets as a wide range) beat 199bc32 by +16 bb/100 over three seeds. Not on the platform yet. Caveat: it used the crude preflop fallback, not real equities.
+- Local runs need a stand-in for `mcc`: `tools/bazaar_sim/mcc.py` + `pf.json` (exact equity vs a random hand, 169 classes; AA 0.854, KK 0.822, 32o 0.324). Don't use the bot's crude fallback for measurements.
+
+### Open leaks (not fixed in round 1)
+- **Big blind call-then-fold:** in the BB we call raises with 0.46-0.55 equity, then fold to most flop bets. BB results in mirror halves: -80, -93, -96 chips per 50 hands. Fix candidates: tighter BB flat calls, more 3-bets, or floating flop c-bets.
+- **We lose to aggressive bots** (raise-a-lot, all-in styles). Leif's bot had ideas for this: call all-ins at price + 0.02 and widen the jammer's range by its observed jam rate; narrow on clashes too. Not measured against our line.
+- Leif's per-spot diagnosis log (`fold_pf`, `sd_called`, `sd_bet`, `win_fold_post`, each with hands and chips) shows **where** chips go. Adopt it in the next round's logging.
+
+### Process lessons
+- Four people built four bots on four branches with two simulators, and the live code wasn't in the repo. Fixed by the repo rule in `AGENTS.md`: learnings and submitted versions on `main`, experiments on branches.
+- An editor tab with a stale buffer once silently reverted the bot file. Close old tabs after a pull; check a version marker (e.g. search for a constant's name) before pasting into the MCC editor.
+- In the last 30 minutes, test only for robustness; don't tune on 200-hand noise.
