@@ -50,3 +50,20 @@ Rules of thumb:
 - Four people built four bots on four branches with two simulators, and the live code wasn't in the repo. Fixed by the repo rule in `AGENTS.md`: learnings and submitted versions on `main`, experiments on branches.
 - An editor tab with a stale buffer once silently reverted the bot file. Close old tabs after a pull; check a version marker (e.g. search for a constant's name) before pasting into the MCC editor.
 - In the last 30 minutes, test only for robustness; don't tune on 200-hand noise.
+
+---
+
+## Round 2: Seesaw
+
+### R2 20:15 Chris+Claude: seesaw equity, not equity, is a hand's worth
+- Evidence: local sim (`tools/seesaw_sim`, 28 matches = 5.6k hands per line). Preflop table (`tools/gen_se_table.py`): 32s 0.590, 42s 0.593, AA 0.602, but 44-88 are the WORST hands (0.475-0.49): small cards end as the lowest hand and win "both low"; middling hands lose in both directions.
+- Seesaw-call rule: say high iff EV(high) >= EV(low) against the opponent's range and learned habit; with no information this is "high iff we beat more than half their hands".
+- Calls differ = split = every chip back. So at the river after a mismatch, shove: folders hand us the pot, callers lose nothing. +60 bb/100 vs bots that never adapted (always high, fold by strength), neutral vs the official example.
+- Pre-river: stab when checked to (+10..30 vs passive proxies, -49 vs maniac); raise the button with the top half (+52 vs never raising).
+- Results (bb/100): vs official example +230, vs never-adapted +365, vs tight +197, vs maniac +237, vs random +599; mirror -0.9 ±8.6. 0 faults, ~10 ms per hand that reaches the river.
+- Status: TENTATIVE (proxies only). Code: branch `chris/r2-seesaw`, `bots/mcc_r2_seesaw.py`.
+- Carries to next round? The skeleton (se-based engine, legality funnel, learned opponent habit) yes.
+
+### R2 20:15 Claude: the MCC site has a JSON API (for log gathering)
+- The web app (React) loads data from `/matches?limit=50&opponent=<id>`, `/matches/<id>/hands?offset=0&limit=200` and `/stats?...`, plus bot logs per half. Authenticated by the browser session.
+- So hand histories for every opponent can be pulled as JSON from a logged-in browser (Network tab, or an agent driving the browser) instead of copying screenshots. Ask the organisers first whether automated access is OK.
