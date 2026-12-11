@@ -18,8 +18,8 @@
     return t ? JSON.parse(t) : null;
   };
   const O = window.MCC_OPTS || {};
-  const MAX_MATCHES = O.maxMatches ?? 5000;   // newest first
-  const HAND_MATCHES = O.handMatches ?? 5000; // full hand histories for the newest this many matches
+  const MAX_MATCHES = O.maxMatches ?? 300;    // newest first (~4-5 laps vs every opponent; all rounds would be 5000+)
+  const HAND_MATCHES = O.handMatches ?? 300;  // full hand histories for the newest this many matches
   const out = { fetched_at: new Date().toISOString(), matches: [], logs: {}, hands: {} };
   try {
     for (const [k, p] of [["me", "/me"], ["rounds", "/rounds"], ["versions", "/versions"], ["stats", "/stats"], ["leaderboard", "/leaderboard"]]) {
