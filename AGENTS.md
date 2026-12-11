@@ -4,6 +4,11 @@
 
 This repo holds **knowledge, not code**. The bot gets written on the day from these docs + the official kit. The user will paste the setup (rules, starter kit, variant). Your job is to turn it into a winning Python bot fast, safely, and with measured evidence.
 
+## Repo rule: never push to `main` directly (people and agents)
+- **Never push to `main` directly.** Create a branch, push it, and open a pull request. The repo owner (chrispathway) reviews and merges.
+- **Agents:** before any commit, check the current branch. If it's `main`, create a branch first. Never force-push, and never merge your own pull request.
+- GitHub can't enforce this on our plan, so it's on each of us.
+
 ## Read in this order
 1. `AGENTS.md` (this file): process, rules, timeline.
 2. `STRATEGY.md`: what the bot does, with every constant.
