@@ -235,3 +235,36 @@ Shrink each toward the starter-like prior with ~6 pseudo-observations.
 - Stack depth; hands per match; are stacks reset each hand?
 - Allowed imports beyond `mcc` (numpy? eval7?).
 - Are showdown cards visible to bots, or only in the replayer?
+
+## Local Bazaar sparring
+
+Run `python3 bazaar_sim.py --league --deals 100 --seed 223` from the repository root.
+The runner replays each deal with seats and private cards exchanged, implements
+market picks, clashes, legal raise-to bounds, street order, showdown and an
+80-runout estimate for all-in scoring. It pits the pulled live bot, a candidate,
+the earlier fixed bot, the supplied starter policy, and seven varied proxy styles
+against each other. For a quicker comparison of the live bot against every other
+style, omit `--league`.
+
+The local environment has no `mcc` package. Both ETHedgehogs versions use their
+built-in preflop fallback for market picks, and the starter uses a local equity
+estimate. These scores are useful for development and regression checks. The
+official platform test and real match histories remain the performance gate.
+
+### Local iteration, December 11
+
+- The latest pulled live version is commit `199bc32`, `bots/mcc_r1_bazaar.py`.
+- Candidate 1, `bots/mcc_r1_candidate.py`, keeps requested raise sizes and treats
+  small river bets as a wide opponent range. It beat live by +10.9, +8.5 and
+  +29.0 bb/100 on three paired 200-deal seeds (223, 991 and 2026), with zero
+  illegal decisions. The three-seed mean is +16.1 bb/100.
+- Candidate 2, `bots/mcc_r1_candidate2.py`, added a stricter big-blind preflop
+  call margin. Its head-to-head gains against candidate 1 were small and proxy
+  results mixed, so candidate 1 remains the recommended local version.
+- The earlier fixed bot led a 40-deal, 11-style round robin. On two additional
+  500-deal seeds, candidate 1 beat it by +33.5 and +13.3 bb/100.
+- The duplicate control scores exactly zero when identical deterministic proxies
+  play each other. An 11-style league completed with zero faults.
+- The runner samples 80 possible boards when an all-in occurs before the river.
+  Its proxy policies and preflop fallback differ from MCC, so these local
+  scores should be checked against the official tests before promoting a bot.
