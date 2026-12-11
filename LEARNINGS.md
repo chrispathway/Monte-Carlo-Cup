@@ -73,3 +73,8 @@ Rules of thumb:
 - Why: v9 calls every bet. When both say high and the opponent bets, it holds a strong hand (house bots and most teams bet honestly), so calling everything bleeds at showdown. The mismatch shove and the low inversion (both in v9) are right but don't make up for it.
 - Status: CONFIRMED (dashboard + sim). Code: `bots/submitted/r2_v9_team.py` (stand-in for `mcc.equity` in `tools/seesaw_sim/mcc.py`).
 - Carries to next round? Yes: respect bets in a matched showdown; never-fold only where a showdown can't lose (mismatched calls).
+
+### R2 20:50 Chris+Claude: v10 (= v9 strategy + Leif's intel log) bleeds live; keep intel-log ideas, drop never-fold
+- Evidence: live v10, 2 laps: 27/71 beaten, -1,766 and -2,488 per lap, top 10 opponents -380 to -580 bb/100 (all clipped at -150); fold to bet 0%, showdown -10,819, button -19,691. Platform test Leif's draft vs house_tag +115.8 ±112.9; our seesaw-equity bot +231 vs house_tag. Strategy is identical to v9, so the sim result (ours +307 ±13 vs v9) applies.
+- Worth keeping from Leif's log for later rounds: an X line per river/showdown hand with opponent cards, class and percentile, sides and actions; fold-to-our-bet by street and bet size; opponent bet sizes, jams and leads.
+- Status: CONFIRMED.
