@@ -42,7 +42,7 @@ K = {
     "A_PRIOR": 0.15, "B_PRIOR": 0.85, "HL_W": 3.0,
     "FOLDER_FOLD": 0.6, "PRIOR_W": 6.0, "FOLD_PRIOR": 0.4,
     "JAM_FRACTION": 0.45, "MAX_MS": 4.0,
-    "LOG": 1,                  # 0 = errors only, 1 = summaries, 2 = + one line per hand
+    "LOG": 2,                  # 0 = errors only, 1 = summaries, 2 = + one X line per river/showdown hand
 }
 
 RANKS = "23456789TJQKA"
@@ -265,6 +265,7 @@ class Bot:
         self.deals_est = None
         self.errors = 0
         self.bets_n = self.folds_n = 0
+        self.fold_by = {}       # street of our last bet -> [their folds, our bets]
         self.hl = [0, 0, 0, 0]  # weak showdowns, weak ones called high, strong showdowns, strong called high
         self.L = {"n": 0, "net": 0, "sd": 0, "nosd": 0, "riv": 0, "mis": 0, "mis_d": 0, "hh": 0, "hh_d": 0,
                   "ll": 0, "ll_d": 0, "max_ms": 0.0, "min_clock": None}
@@ -278,6 +279,8 @@ class Bot:
         self.bet_here = False
         self.acts = []
         self.hole_s = []
+        self.last_bet_street = None
+        self.btn = False
 
     # ----- hooks ---------------------------------------------------------------
     def on_hand_start(self, hand):
@@ -291,6 +294,8 @@ class Bot:
             d = r.get("delta") or 0
             if not r.get("showdown") and d > 0 and self.bet_here:
                 self.folds_n += 1
+                if self.last_bet_street:
+                    self.fold_by.setdefault(self.last_bet_street, [0, 0])[0] += 1
             oh, board, side = r.get("opp_hole"), r.get("board") or [], r.get("opp_side")
             if r.get("showdown") and oh and len(board) == 5 and side in ("high", "low"):
                 b = [parse_card(c) for c in board]
@@ -347,10 +352,16 @@ class Bot:
         except Exception as e:
             self._log("legal", e)
             out = {"action": "check"} if "check" in (state.get("legal") or []) else {"action": "fold"}
-        if out["action"] == "raise":
-            self.bets_n += 1
-            self.bet_here = True
-        self.acts.append("%s%s" % ((state.get("street") or "?")[0], out["action"][0].upper()))
+        try:
+            street = state.get("street") or "?"
+            if out["action"] == "raise":
+                self.bets_n += 1
+                self.bet_here = True
+                self.last_bet_street = street
+                self.fold_by.setdefault(street, [0, 0])[1] += 1
+            self.hist = list(state.get("history") or []) + [[street, "me", out["action"], out.get("amount", 0)]]
+        except Exception:
+            pass
         self._time(t0, state)
         return out
 
@@ -359,6 +370,7 @@ class Bot:
             self._new_hand(st.get("hand"))
         self.hist = list(st.get("history") or [])
         self.hole_s = list(st.get("hole") or [])
+        self.btn = bool(st.get("button"))
         hole = [parse_card(c) for c in self.hole_s]
         board = [parse_card(c) for c in st.get("board") or []]
         to_call = st.get("to_call", 0) or 0
@@ -484,14 +496,25 @@ class Bot:
             key = "mis" if ms != os_ else ("hh" if ms == "high" else "ll")
             L[key] += 1
             L[key + "_d"] += d
-        if K["LOG"] >= 2:
-            print("H%s %s %s %s/%s d=%+d %s opp=%s" % (
-                r.get("hand"), "".join(self.hole_s), " ".join(self.acts), ms, os_, d,
-                "SD" if r.get("showdown") else "nosd", "".join(r.get("opp_hole") or [])))
+        if K["LOG"] >= 2 and (ms or r.get("showdown")):
+            oh, bd = r.get("opp_hole") or [], r.get("board") or []
+            pct = "-"
+            if self.ri and len(oh) == 2 and len(bd) == 5:
+                o = score7([parse_card(c) for c in oh] + [parse_card(c) for c in bd])
+                pct = "%.2f" % _pct(self.ri["srt"], o, self.ri["n"])
+            code = {"fold": "f", "check": "x", "call": "c", "raise": "r"}
+            acts = " ".join("%s:%s" % (st[:2], "".join(("m" if h[1] == "me" else "O") + code.get(h[2], "?")
+                            + (str(h[3]) if h[2] == "raise" else "") for h in self.hist if h[0] == st))
+                            for st in ("preflop", "flop", "turn", "river") if any(h[0] == st for h in self.hist))
+            print("X h%s %s me=%s(%s) opp=%s(pct %s) b=%s side me/opp=%s/%s %s d=%+d" % (
+                r.get("hand"), "btn" if self.btn else "bb", "".join(self.hole_s),
+                "%.2f" % self.ri["mp"] if self.ri else "-", "".join(oh) or "??", pct, "".join(bd),
+                (ms or "-")[:1], (os_ or "-")[:1], acts, d))
         if K["LOG"] >= 1 and L["n"] % 50 == 0:
             a, b = self._ab()
             print("SUM n=%d net=%+d (%.0f bb/100) sd=%+d nosd=%+d river=%d mismatch=%d/%+d high=%d/%+d low=%d/%+d "
-                  "opp_high(weak)=%.2f opp_high(strong)=%.2f bets=%d folds=%d err=%d maxms=%.1f minclock=%s" % (
+                  "opp_high(weak)=%.2f opp_high(strong)=%.2f bets=%d folds=%d fold_by_street=%s err=%d maxms=%.1f minclock=%s" % (
                       L["n"], L["net"], L["net"] / 2.0 / L["n"] * 100, L["sd"], L["nosd"], L["riv"], L["mis"],
                       L["mis_d"], L["hh"], L["hh_d"], L["ll"], L["ll_d"], a, b, self.bets_n, self.folds_n,
+                      " ".join("%s=%d/%d" % (k[:2], v[0], v[1]) for k, v in self.fold_by.items()),
                       self.errors, L["max_ms"], L["min_clock"]))

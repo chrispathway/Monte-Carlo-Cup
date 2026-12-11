@@ -56,7 +56,8 @@ def play_hand(bots, hand_no, deal, btn_seat, stats=None):
     seat_of = {btn_seat: "A", 1 - btn_seat: "B"}
     hole = {i: deal["hole_" + seat_of[i]] for i in (0, 1)}
     for i in (0, 1):
-        bots[i].on_hand_start({"hand": hand_no, "button": i == btn_seat, "hole": list(hole[i])})
+        if hasattr(bots[i], "on_hand_start"):  # hooks are optional
+            bots[i].on_hand_start({"hand": hand_no, "button": i == btn_seat, "hole": list(hole[i])})
     board_all = deal["board"]
     stack = {0: STACK, 1: STACK}
     contrib = {0: 0, 1: 0}
@@ -153,7 +154,8 @@ def play_hand(bots, hand_no, deal, btn_seat, stats=None):
         if sides is not None:
             res["my_side"], res["opp_side"] = sides[i], sides[j]
         try:
-            bots[i].on_hand_end(res)
+            if hasattr(bots[i], "on_hand_end"):
+                bots[i].on_hand_end(res)
         except Exception:
             pass
     return delta[0]
