@@ -104,3 +104,10 @@ Rules of thumb:
 - Proposal 2: in a both-low river, call a bet only with a bottom-25% hand (v12: -2401 over 181 hands with 25-50% hands, pre-river chips included). Tested the principled version (R_BET_NARROW 2 -> 4: read a low bettor as even weaker): vs current +19 ±8, example +1, tight -14, **maniac -104**, v9 -14. It costs heavily against wide bettors.
 - Lesson: a "would have been a split" count must also price the hands that flip from a split into a showdown. Bucket losses that include pre-river chips overstate what a river-only fix can save.
 - Status: CONFIRMED (sim) for this bot and these proxies. Code: flags HIGH_ABOVE_HALF (scratch only), R_BET_NARROW.
+
+### R2 22:15 Chris+Claude: real logs settle "always high with a top-half hand": net about zero, not shipped
+- Data: `tools/mcc_dump/mcc_dump.js` (newest 300 matches: 217 bot logs, 8840 hands, 7050 X lines). Priced with `tools/mcc_dump/flip_test.py`.
+- We said low with pct > 0.5: they said low in 180 hands (-7053, a flip makes them 0: **+7053**); they said high in 184 hands (+91 now; a flip makes them both-high showdowns for the pre-river pot: **-6071**, optimistic because river betting is ignored). Net +982 over 7050 river hands = +7 bb/100: noise, and likely ~0 or negative with river bets. Threshold 0.6: -404; 0.7: +65.
+- Lesson: the proposal's -4465 was real, but the hands it flips into showdowns cost almost as much. Always price both sides of a flip.
+- Also tested: 4-band high/low habit (HL_BANDS) +8 ±9 vs a "high only above 0.65" proxy, -18 vs maniac (84 matches): not shipped.
+- Status: CONFIRMED (real logs + sim).
